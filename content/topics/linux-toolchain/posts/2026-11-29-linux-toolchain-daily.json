@@ -1,0 +1,120 @@
+{
+  "id": "2026-11-29-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-11-29 Binder·Rust soundness — 툴체인",
+  "headline": "rust_binder 롤백 패치와 cpufreq·PWM Rust soundness, Tyr GPU fault 로깅, x86 스택 카나리 정리가 동시에 올라왔습니다.",
+  "date": "2026-11-29",
+  "summary": "Rust for Linux에서 Binder freeze·death 알림 쓰기 실패 시 상태 복구가 제안되었고, cpufreq·PWM 추상화는 컴파일·API 수준에서 soundness 구멍을 막는 방향입니다. Clang/x86 스택 카나리 해크 정리와 drm/tyr GPU fault 보고도 함께 추적할 만합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "Rust"
+  ],
+  "highlights": [
+    {
+      "title": "rust_binder: freeze listener 쓰기 실패 롤백",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "Android Binder·rust_binder freeze listener·CMA/프로세스 동결 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128175608.27768-1-adhyanshverma2010@gmail.com/",
+      "if": "BR_FROZEN_BINDER 쓰기 실패 후 freeze 알림이 조용히 사라지거나 BC_CLEAR_FREEZE_NOTIFICATION이 막힌다면",
+      "do": "Adhyansh Verma v2의 상태 롤백·push_work() 재큐 패치와 Fixes 추적선을 확인하세요.",
+      "verify": "해당 lore 스레드에서 FreezeMessage::do_work() 실패 경로와 재큐 동작을 원문으로 대조하세요."
+    },
+    {
+      "title": "rust_binder: death notification 쓰기 실패 롤백",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "rust_binder·Android IPC death notification·메모리 누수 추적 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128172738.11747-1-adhyanshverma2010@gmail.com/",
+      "if": "death 알림 EFAULT 등으로 userspace 쓰기가 실패한 뒤 clear 완료가 멈춘다면",
+      "do": "v2의 delivered_deaths 롤백·process/looper 재큐 로직을 검토하고 upstream C binder 동일 패턴 여부는 확인이 필요합니다.",
+      "verify": "lore 스레드의 BR_DEAD_BINDER 실패 시나리오와 remove_from_delivered_deaths·push_work 인용을 따라가세요."
+    },
+    {
+      "title": "rust: pwm Chip::new() 과정렬 driver data 거부",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "PWM 서브시스템·Rust PWM 추상화·KUnit 없는 Rust 드라이버 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128032029.9516-1-pgovind2@uci.edu/",
+      "if": "CONFIG_PWM Rust 모듈이나 out-of-tree PWM Rust 드라이버를 쓰신다면",
+      "do": "PWMCHIP_ALIGN을 pwm.h로 맞춘 v2와 align_of 검사·FerroLens류 정적 분석 신호를 함께 보세요.",
+      "verify": "스레드에서 misaligned pointer soundness 설명과 const_assert 인용을 원문에서 확인하세요."
+    },
+    {
+      "title": "rust: cpufreq Policy::data()를 unsafe로 전환",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "cpufreq·linux-pm·Rust for Linux cpufreq 추상화 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128140253.1927-1-AeeSec@126.com/",
+      "if": "rcpufreq_dt.rs 등 cpufreq Rust 호출부를 유지보수하신다면",
+      "do": "Bilal Hashim v2의 unsafe 전환·SAFETY 주석과 Fixes: 6ebdd7c93177 추적선을 확인하세요. mainline 머지 시점은 아직 확인이 필요합니다.",
+      "verify": "lore 스레드에서 Policy::data API 변경과 rcpufreq_dt.rs 갱신 내용을 대조하되, 일부 인용은 원문 재확인이 필요할 수 있습니다."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**rust_binder: rollback freeze listener state on BR_FROZEN_BINDER write failure**\n\nAdhyansh Verma v2는 FreezeMessage::do_work()에서 BR_FROZEN_BINDER·payload 쓰기 실패 시 is_pending을 되돌리고(!is_clearing이면 last_is_frozen도 복원), FreezeMessage를 process work queue에 재큐합니다.\n\n영향: 쓰기 실패 후 is_pending이 true로 남으면 이후 freeze 알림이 조용히 드롭되고 BC_CLEAR_FREEZE_NOTIFICATION 완료도 영구히 막혀 Android freezer·rust_binder 프로토콜이 웨지될 수 있습니다.\n\n> is_pending remains permanently true, causing all future freeze state notifications for this listener to be silently dropped in do_work().\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261128175608.27768-1-adhyanshverma2010@gmail.com/)\n\n**rust_binder: rollback delivered_deaths and requeue on death notification write failure**\n\nAdhyansh Verma v2는 NodeDeath::do_work()에서 BR_DEAD_BINDER/BR_CLEAR_DEATH_NOTIFICATION_DONE 쓰기 실패 시 delivered_deaths에서 항목을 되돌리고, BC_DEAD_BINDER_DONE 경쟁·aborted 상태를 본 뒤 process 또는 looper 큐에 death work를 재큐합니다.\n\n영향: EFAULT 등으로 userspace 버퍼 쓰기가 실패하면 death 알림이 영구 wedged·delivered_deaths 누수·clear 완료 대기 무한 정지가 나며, invalid mmap 버퍼를 쓰는 악의/취약 클라이언트가 가용성을 깎을 수 있습니다.\n\n> leaving the item permanently wedged in delivered_deaths and leaking kernel memory.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261128172738.11747-1-adhyanshverma2010@gmail.com/)\n\n**rust: pwm: reject over-aligned driver data in `Chip::new()`**\n\nPriya Bala Govindasamy v2는 Chip::new()에 align_of::<T>() <= PWMCHIP_ALIGN 컴파일 타임 검사를 추가하고, PWMCHIP_ALIGN을 include/linux/pwm.h로 옮겨 C pwmchip_priv()와 Rust 검사가 어긋나지 않게 합니다.\n\n영향: pwmchip_alloc()이 ARCH_DMA_MINALIGN만 맞추는 저장소에 더 큰 정렬을 요구하는 T가 들어가면 misaligned 참조로 Rust soundness가 깨질 수 있으나 in-tree 사용자는 아직 없습니다. Uwe Kleine-König이 제안한 pwmchip_alloc() 후 런타임 정렬 검사 필요성은 추가 확인이 필요합니다.\n\n> A `T` requiring greater alignment can receive a misaligned pointer. This is a soundness issue and it is not triggered on any of the in-tree users.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261128032029.9516-1-pgovind2@uci.edu/)\n\n**rust: cpufreq: mark Policy::data() as unsafe**\n\nBilal Hashim v2 패치는 공개 safe 메서드 Policy::data::<T>()를 unsafe로 바꾸고, T가 policy driver_data에 저장된 ForeignOwnable 타입과 정확히 일치해야 한다는 안전 전제를 문서화합니다. drivers/cpufreq/rcpufreq_dt.rs 호출부는 unsafe 블록과 SAFETY 주석으로 갱신합니다.\n\n영향: 런타임 타입 검증 없이 임의 T로 driver_data를 재해석할 수 있어 safe Rust에서 type confusion·UB가 가능했습니다. cpufreq Rust 바인딩·드라이버 작성자는 API 변경과 Fixes: 6ebdd7c93177 추적선을 확인해야 합니다.\n\n> any safe Rust caller with `&mut Policy` can invoke `policy.data::<WrongType>()` and reinterpret `driver_data` as an arbitrary `ForeignOwnable` type, causing type confusion\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261128140253.1927-1-AeeSec@126.com/)\n\n**x86: replace stack cookie hack with named address space**\n\nArd Biesheuvel 2패치 시리즈는 __stack_chk_guard를 Clang named address space(__seg_gs 등)로 선언해 per-CPU 스택 카나리 접근을 정리하고, __ADDRESSABLE()이 심볼 고유 포인터 타입을 쓰도록 바꿔 address space 심볼 EXPORT_SYMBOL()을 가능하게 합니다.\n\n영향: 스택 카나리 변수명·asm·링커 해크는 Clang TLS/세그먼트 접두사 이슈를 피하기 위한 것이었고, 정리 과정에서 EXPORT_SYMBOL·KMSAN/MSan의 non-default address space 처리와 상호작용을 봐야 합니다. KMSAN 빌드에서 %gs per-CPU write 검출 회귀 가능성은 확인이 필요합니다.\n\n> annotating the C declaration with the correct address space is sufficient to coerce Clang into generating the appropriate prefixes for the memory operands.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261127142346.788995-4-ardb+git@google.com/)\n\n**x86: __ADDRESSABLE() typeof 변경**\n\n동일 시리즈 맥락에서 __ADDRESSABLE()가 typeof(&sym)를 쓰도록 변경되어 address space 심볼에 대한 캐스트 없이 포인터를 다룹니다.\n\n영향: EXPORT_SYMBOL과 스택 프로텍터·KMSAN 경로에서 non-default address space 처리 일관성을 점검할 때 lkml 보조 스레드와 대조하면 좋습니다.\n\n> Use a pointer of the symbol's own type instead, which needs no cast at all.\n\n[원문 확인](https://lkml.indiana.edu/2611.3/11585.html)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/tyr: report gpu faults**\n\nDaniel Almeida의 9패치 시리즈 4/9는 GPU_IRQ에서 GPU_FAULT를 언마스크하고, GPU_FAULTSTATUS·주소 레지스터를 읽어 dev_err로 로깅한 뒤 GPU_COMMAND::clear_fault()로 레지스터를 비웁니다.\n\n영향: GPU fault가 마스크된 채로 남으면 이후 fault도 보고되지 않아 MMU/page fault 시리즈와 결합한 Tyr bring-up에서 장애·악용 징후가 커널 로그에 안 남을 수 있습니다. Job IRQ·workqueue 선행 패치 머지 일정은 확인이 필요합니다.\n\n> Tyr keeps every gpu IRQ source masked, so gpu faults go unreported.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261127-tyr-mmu-irq-v1-4-2fcb9f9465cd@collabora.com/)\n\n**drm/tyr: CLEAR_FAULT 후 추가 fault 수신**\n\n핸들러는 fault 레지스터를 비운 뒤에야 이후 GPU fault가 다시 보고될 수 있습니다.\n\n영향: bring-up·디버깅 시 clear_fault 경로가 로그 누락과 연결되므로 패치 9의 faulting address space 비활성화·userspace 노출 정책은 별도 확인이 필요합니다.\n\n> Then issue CLEAR_FAULT, since the fault registers keep a fault until it is cleared, and until then, no further gpu faults are reported.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261127-tyr-mmu-irq-v1-4-2fcb9f9465cd@collabora.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "rust: cpufreq: mark Policy::data() as unsafe",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128140253.1927-1-AeeSec@126.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust: pwm: reject over-aligned driver data in Chip::new()",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128032029.9516-1-pgovind2@uci.edu/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr: report gpu faults",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261127-tyr-mmu-irq-v1-4-2fcb9f9465cd@collabora.com/",
+      "note": "thread"
+    },
+    {
+      "title": "x86: replace stack cookie hack with named address space",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261127142346.788995-4-ardb+git@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "x86: __ADDRESSABLE() pointer-of-symbol-type",
+      "url": "https://lkml.indiana.edu/2611.3/11585.html",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder: rollback freeze listener state on BR_FROZEN_BINDER write failure",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128175608.27768-1-adhyanshverma2010@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder: rollback delivered_deaths and requeue on death notification write failure",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128172738.11747-1-adhyanshverma2010@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-28T18:17:54.147Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

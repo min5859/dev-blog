@@ -1,0 +1,128 @@
+{
+  "id": "2026-11-29-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-11-29 stmmac MTU 상한 — Arch·플랫폼",
+  "headline": "stmmac MTU 상한·kprobes 슬롯 누수·ESP32-P4 PSRAM 동기화 등 ARM·RISC-V 플랫폼 패치가 메일링에 올라왔습니다.",
+  "date": "2026-11-29",
+  "summary": "normal descriptor RX에서 MTU를 arm64 약 2006·arm32 약 2004로 제한하는 stmmac v3와 RISC-V kprobes insn slot 해제 수정이 회귀 신호로 두드러집니다. TI ICSSG OF 참조 누수, SpacemiT K3 UFS, PSRAM 명령 동기화, Allwinner cedrus 수정도 함께 추적할 가치가 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "net: stmmac: Limit the MTU of normal descriptors to one RX buffer",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "stmmac·dwmac sun8i/meson 등 normal-descriptor RX를 다루는 ARM 네트워크 플랫폼 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261128-sun8i-emac-mtu-limit-v3-1-1ddcb25eba45@gmail.com/",
+      "if": "Allwinner·Meson·STM32 등에서 Jumbo/VLAN MTU를 올린 워크로드를 운영 중이라면",
+      "do": "v3 상한 산식과 Fixes 대상 커밋 48febf7e6476을 따라 보드별 허용 MTU를 재점검하세요",
+      "verify": "lore 스레드와 git 커밋 원문에서 ndesc_get_rx_status() 단일 버퍼 제한과 2006/2004 상한을 확인하세요"
+    },
+    {
+      "title": "riscv: kprobes: free insn slot in arch_remove_kprobe() to avoid memory leak",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V kprobes·ftrace·동적 계측 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/undine-1795853041979314460-9f1047ec8f874a5d@undined.local/",
+      "if": "RISC-V에서 kprobe 등록·해제를 반복하는 tracing·selftests를 돌리고 있다면",
+      "do": "v3 패치 적용 후 /proc/kallsyms의 kprobe_insn_page 증가가 멈추는지 장기 모니터링하세요",
+      "verify": "스레드에서 arch_remove_kprobe()의 free_insn_slot() 추가와 Fixes c22b0bcb1dd0 맥락을 확인하세요"
+    },
+    {
+      "title": "riscv: Synchronize instructions written to ESP32-P4 PSRAM",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "ESP32-P4·RISC-V NOMMU PSRAM 플랫폼 및 arch/riscv cache flush 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261127221346.197911-1-vitorhg20080@gmail.com/",
+      "if": "ESP32-P4(Waveshare DEV-KIT 등)에서 PSRAM에 쓴 코드 실행 시 SIGILL이 난다면",
+      "do": "RFC v2의 L1D/L2 writeback·L1I invalidate·fence.i 및 riscv_flush_icache() 경로를 bring-up에 반영하세요",
+      "verify": "동일 스레드에서 v2가 Waveshare 보드에서 수정 명령 실행에 성공했다는 보고를 읽어보세요"
+    },
+    {
+      "title": "media: cedrus: allocation failure and capture payload fixes",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "Allwinner H616/H6 cedrus VPU·V4L2 플랫폼 테스트 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261128-b4-cedrus-generic-fixes-v2-0-af8472be660b@gmail.com/",
+      "if": "Orange Pi Zero2(H616) 등에서 cedrus 10-bit HEVC·대용량 REQBUFS를 검증 중이라면",
+      "do": "v2의 -ENOMEM 처리와 10-bit H.265 bytesused 교정 동작을 media-next 대비 재현 테스트하세요",
+      "verify": "커버레터의 REQBUFS·bytesused 수치 인용과 media maintainer tree 적용 여부는 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: stmmac: Limit the MTU of normal descriptors to one RX buffer**\n\nv3 패치는 normal descriptor RX에서 ndesc_get_rx_status()가 한 버퍼를 넘는 프레임을 버리는데 max_mtu가 SKB_MAX_HEAD() 수준까지 허용되던 것을, DMA 버스 워드 정렬·VLAN·FCS를 반영해 arm64 약 2006·arm32 약 2004로 상한을 내립니다.\n\n영향: Allwinner·Meson·STM32 등 stmmac normal-desc 플랫폼에서 Jumbo/VLAN MTU를 올리면 특정 MTU(보드별 2025~2031 근처)부터 RX가 조용히 깨질 수 있어, sun8i/dwmac 담당은 상한 산식과 Fixes 대상 커밋을 추적해야 합니다. net-next 머지 시점과 기존 high MTU 워크로드의 userspace 영향은 확인이 필요합니다.\n\n> ndesc_get_rx_status() drops every frame that spans more than one descriptor, and the DMA does not always fill the 2047-byte buffer.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261128-sun8i-emac-mtu-limit-v3-1-1ddcb25eba45@gmail.com/)\n\n**riscv: kprobes: free insn slot in arch_remove_kprobe() to avoid memory leak**\n\nv3는 arch_remove_kprobe()에서 arch_prepare_kprobe()가 할당한 insn slot을 free_insn_slot()로 해제하도록 네 줄을 추가합니다.\n\n영향: RISC-V에서 kprobe 등록/해제를 반복하면 insn page가 누적될 수 있어 tracing·selftests·장기 모니터링 워크로드는 stable 백포트 후보를 봐야 합니다. Masami Hiramatsu 전달 후 maintainer tree pick 여부는 확인이 필요합니다.\n\n> When a kprobe is removed, arch_remove_kprobe() does not free the instruction slot allocated by arch_prepare_kprobe().\n\n[원문 확인](https://lore.kernel.org/linux-riscv/undine-1795853041979314460-9f1047ec8f874a5d@undined.local/)\n\n**media: cedrus: allocation failure and capture payload fixes**\n\nv2 2패치는 cedrus REQBUFS 실패 시 OOM 대신 -ENOMEM 처리와 10-bit HEVC private plane의 capture bytesused 보고를 실제 picture 크기에 맞게 고칩니다.\n\n영향: Allwinner H616(Orange Pi Zero2) 등 cedrus 보드에서 media-next 대비 버퍼 할당·10-bit H.265 bytesused 오류가 재현됐으므로, Allwinner VPU 플랫폼은 media 트리 머지 전 동작을 확인해야 합니다. media maintainer tree 적용·AI 보조 작성 패치에 대한 리뷰 피드백은 확인이 필요합니다.\n\n> 17 x 64 MiB REQBUFS gives 12 buffers and no OOM kill (next: five processes killed)\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261128-b4-cedrus-generic-fixes-v2-0-af8472be660b@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: ti: icssg-prueth: fix device node leak in prueth_netdev_init()**\n\nprueth_netdev_init()가 of_parse_phandle()로 PHY 노드를 잡은 뒤 of_node_put() 없이 참조를 남기던 경로에 해제를 추가합니다.\n\n영향: AM65x 등 TI ICSSG PRU 이더넷을 쓰는 보드에서 드라이버 probe/재초기화마다 OF 노드 참조가 누적될 수 있어, stable 백포트(Cc: stable) 여부를 포함해 장기 가동 플랫폼은 패치 적용을 검토해야 합니다. netdev mainline 적용 여부와 stable queue 포함 시기는 확인이 필요합니다.\n\n> of_parse_phandle() but never drops the reference to the OF node.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/tencent_CC61965B59BD6B3C2A8B8259BDE2F6511205@qq.com/)\n\n**Add UFS Host driver support for SpacemiT K3 SoC**\n\nv9 시리즈는 SpacemiT K3용 UFS 호스트 드라이버(및 binding)를 추가하고, DTS는 별도 시리즈로 분리했으며 UFSHCD_CAP_KEEP_AUTO_BKOPS_ENABLED_EXCEPT_SUSPEND로 suspend 외 auto-bkops를 유지합니다.\n\n영향: RISC-V K3 플랫폼 스토리지 bring-up 담당은 DT 없이는 테스트가 불완전하므로 v5 DT 패치와 병행 검토가 필요하고, BKOPS 예외 로그 변화는 장기 스토리지 신뢰성 디버깅에 영향을 줍니다. DTS v9 별도 시리즈 머지 순서와 BKOPS urgent exception 동작이 모든 K3 보드에서 기대와 일치하는지는 확인이 필요합니다.\n\n> Enable UFSHCD_CAP_KEEP_AUTO_BKOPS_ENABLED_EXCEPT_SUSPEND, This allows the device auto-bkops to be always enabled except during suspend\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261128-08-k3-ufs-support-v9-0-d27deb096d1e@kernel.org/)\n\n**riscv: Synchronize instructions written to ESP32-P4 PSRAM**\n\nRFC v2는 ESP32-P4 PSRAM에 쓴 명령이 D-cache와 I-fetch 간 불일치로 stale opcode를 실행하는 문제에 대해 L1D/L2 writeback·L1I invalidate·fence.i, 청크 단위 flush, mmap/brk/신호 trampoline 동기화 및 riscv_flush_icache() 간격 검증을 추가합니다.\n\n영향: ESP32-P4(Waveshare DEV-KIT 등) 플랫폼에서 v1은 userspace SIGILL이 재현됐고 v2는 riscv_flush_icache() 이후 정상 실행이 확인됐으므로, NOMMU/PSRAM 기반 RISC-V 보드 bring-up은 이 동기화 경로를 따라가야 합니다. ESP32-P4 대규모 RFC의 upstream 경로와 kprobes 동기화 helper 제외 정책의 maintainer 합의는 확인이 필요합니다.\n\n> On ESP32-P4, loads can observe updated instruction bytes in the data cache while instruction fetch still sees stale bytes.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261127221346.197911-1-vitorhg20080@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net: stmmac MTU limit v3 (linux-arm-kernel)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261128-sun8i-emac-mtu-limit-v3-1-1ddcb25eba45@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac: allow mtu bigger than 1500 in case of normal desc (V4)",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=48febf7e64767c673cb84c7d9e2d1006115a0dc8",
+      "note": "commit"
+    },
+    {
+      "title": "net: ti: icssg-prueth device node leak fix",
+      "url": "https://lore.kernel.org/linux-arm-kernel/tencent_CC61965B59BD6B3C2A8B8259BDE2F6511205@qq.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: ti: icssg-prueth: Add ICSSG ethernet driver",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=128d5874c082",
+      "note": "commit"
+    },
+    {
+      "title": "SpacemiT K3 UFS support v9",
+      "url": "https://lore.kernel.org/linux-riscv/20261128-08-k3-ufs-support-v9-0-d27deb096d1e@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "ESP32-P4 PSRAM instruction sync RFC v2",
+      "url": "https://lore.kernel.org/linux-riscv/20261127221346.197911-1-vitorhg20080@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv: kprobes insn slot leak fix v3",
+      "url": "https://lore.kernel.org/linux-riscv/undine-1795853041979314460-9f1047ec8f874a5d@undined.local/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv: Add kprobes supported",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=c22b0bcb1dd0",
+      "note": "commit"
+    },
+    {
+      "title": "media: cedrus generic fixes v2",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261128-b4-cedrus-generic-fixes-v2-0-af8472be660b@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-28T18:25:03.200Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
