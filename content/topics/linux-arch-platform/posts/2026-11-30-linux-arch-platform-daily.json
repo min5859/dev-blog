@@ -1,0 +1,156 @@
+{
+  "id": "2026-11-30-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-11-30 SpacemiT K1 CAN — 아키·플랫폼",
+  "headline": "SpacemiT K1 CAN FD용 flexcan·DTS와 K3 eFuse·Imagination PM, RISC-V defconfig 정리, uartps RS-485 회귀 수정이 메일링에 올라왔습니다.",
+  "date": "2026-11-30",
+  "summary": "can-next와 DTS 시리즈가 K1 CAN0 bring-up 경로를 나누어 제안했고, K3는 eFuse NVMEM v4와 GPU runtime suspend v3가 검증·리뷰 단계에 있습니다. Zynq uartps RS-485 disable oops는 stable 백포트 후보로 남아 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "RISC-V",
+    "SpacemiT",
+    "플랫폼"
+  ],
+  "highlights": [
+    {
+      "title": "SpacemiT K1 flexcan CAN0 지원(can-next v1)",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "SpacemiT K1·RISC-V 보드, flexcan/CAN FD 스택 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/CH5PR19MB9971562362288E6AE5F4F4B596AC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/",
+      "if": "Orange Pi RV2 등 K1에서 CAN FD 대량 수신을 검증 중이라면",
+      "do": "can-next v1 3패치와 별도 DTS 패치의 합류 순서를 lore 스레드에서 추적하세요",
+      "verify": "리베이스 후 reset acquire 변경 뒤 CAN FD 스트레스 결과가 유지되는지는 확인이 필요합니다"
+    },
+    {
+      "title": "K1 devicetree CAN0(80 MHz·opt-in)",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "SpacemiT K1 devicetree·Orange Pi RV2 등 CAN 하드웨어 연결 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/CH5PR19MB9971565990F421482921CF595DAC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/",
+      "if": "보드 DTS에서 CAN0를 켤 계획이라면",
+      "do": "fsl,clk-source 0과 80 MHz 프로토콜 클록을 명시하고 트랜시버 GPIO 연결 후 status를 활성화하세요",
+      "verify": "GPIO75/GPIO76 트랜시버 보드 DTS 예제가 시리즈에 올라올 일정은 확인이 필요합니다"
+    },
+    {
+      "title": "K3 eFuse 읽기 전용 NVMEM(v4)",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "SpacemiT K3·RISC-V thermal/NVMEM·devicetree 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261129144250.3212056-1-duge1256@gmail.com/",
+      "if": "K3 thermal 보정이 NVMEM→DT calibration 경로에 의존한다면",
+      "do": "COM260 Kit에서 검증된 v4의 bank 0·7 노출 범위와 root key·SSK 제외 정책을 bring-up 체크리스트에 반영하세요",
+      "verify": "K3 thermal 시리즈와의 upstream 머지 순서는 확인이 필요합니다"
+    },
+    {
+      "title": "xilinx_uartps RS-485 disable oops",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "Xilinx Zynq/ZynqMP uartps·RS-485(TIOCSRS485) 사용자",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261113145000.17691-1-niko.mauno@vaisala.com/",
+      "if": "Zynq·RFSoC에서 TIOCSRS485로 RS-485를 끄는 경로를 쓴다면",
+      "do": "hrtimer를 probe에서 한 번만 설정하는 수정 패치를 적용·테스트하고 stable 백포트 일정을 follow 하세요",
+      "verify": "XCZU47DR RFSoC 6.18 Tested-by 스레드와 Fixes fccc9d9233f9 원문을 대조하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**serial: xilinx_uartps: fix oops when disabling RS-485**\n\nNiko Mauno 패치는 hrtimer를 probe에서 한 번만 설정해, RS-485를 켠 적 없는 포트에서 TIOCSRS485로 disable 시 zero-filled hrtimer cancel로 oops 나는 cdns_rs485_config() 경로를 고칩니다(Fixes: fccc9d9233f9, Cc stable).\n\n영향: Zynq-7000·Zynq UltraScale+ RFSoC 등 uartps를 쓰는 arm64 플랫폼에서 minicom·RS-485 ioctl 조합이 커널 panic으로 이어질 수 있어 stable 백포트 후보입니다.\n\n> A TIOCSRS485 that disables RS-485 on a port that was never in RS-485 mode cancels a zero-filled hrtimer and oopses\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261113145000.17691-1-niko.mauno@vaisala.com/)\n\n> With this patch on 6.18, disabling, enabling and disabling RS-485 again with TIOCSRS485 on ttyPS1 runs without an oops.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261129163758.146604-1-eli.gavril@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Add support for the SpacemiT K1 CAN0 controller**\n\nLiu Changjie의 can-next v1 시리즈(3패치)는 SpacemiT K1 SoC CAN0에 flexcan 바인딩·드라이버 플랫폼 데이터·32비트 ECC RAM 초기화 경로를 추가하고, SoC DTS 변경은 별도 패치로 분리했습니다.\n\n영향: K1/RISC-V 보드에서 CAN FD를 쓰려면 flexcan에 SoC별 클록·리셋·ECC 초기화가 맞아야 하며, Orange Pi RV2에서의 대량 프레임 수신 검증이 병합 논의의 기준이 되었습니다.\n\n> The driver initializes the ECC RAM with 32-bit writes and uses FlexCAN's existing CAN FD mailbox and interrupt paths. The SoC DTS change is separate.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/CH5PR19MB9971562362288E6AE5F4F4B596AC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/)\n\n**riscv: dts: spacemit: k1: describe the CAN0 controller**\n\nk1.dtsi/k1-pinctrl.dtsi에 CAN0 노드를 추가하고 fsl,clk-source 0·80 MHz 프로토콜 클록을 지정했으며 status는 disabled로 두어 보드별 트랜시버 GPIO 연결 시에만 opt-in 하도록 했습니다.\n\n영향: FlexCAN은 fsl,clk-source 미기재 시 소스 1을 기본으로 쓰므로, K1 APB에서 CAN FD에 맞는 80 MHz를 명시하지 않으면 버스 타이밍이 어긋날 수 있습니다.\n\n> Select protocol clock source 0 and an 80 MHz clock rate for CAN FD. Leave CAN0 disabled so boards can opt in\n\n[원문 확인](https://lore.kernel.org/linux-riscv/CH5PR19MB9971565990F421482921CF595DAC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/)\n\n**Add read-only SpacemiT K3 eFuse support**\n\nv4 시리즈는 SpacemiT K3 eFuse에 읽기 전용 NVMEM을 추가해 bank 0·7(온도 보정 등)만 노출하고, root key·SSK 뱅크는 제외하며 k3.dtsi에 eFuse 노드를 기본 활성화합니다.\n\n영향: K3 플랫폼에서 thermal·보정 데이터는 eFuse NVMEM→DT calibration cell 경로에 의존하므로, COM260 Kit에서 검증된 v4가 머지되면 보드 bring-up 체크리스트가 바뀝니다.\n\n> Tested on a SpacemiT K3 COM260 Kit. Both banks returned the same data across repeated reads and five unbind/rebind cycles.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261129144250.3212056-1-duge1256@gmail.com/)\n\n**drm/imagination: re-check firmware idle state before runtime suspend**\n\nBaihui Liang v3 패치는 firmware idle 거부 시 PM 코어가 idle 재스케줄을 안 하는 문제를 pvr_power_device_suspend()에서 -EBUSY·pm_runtime_mark_last_busy()로 풀고, 제거 경로에서는 runtime PM을 끈 뒤 idle 검사 없이 power-off 헬퍼를 호출합니다.\n\n영향: SpacemiT K3 등 Imagination GPU가 있는 RISC-V/SoC에서 idle GPU가 영구적으로 켜지면 전력·열 예산이 깨지며, v3는 Review/Tested-by와 함께 J722S 부트 직후 idle 신호 이슈가 별도 패치로 논의 중입니다.\n\n> Move the idle check into pvr_power_device_suspend() and return -EBUSY after pm_runtime_mark_last_busy()\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261127-img-pm-autosuspend-v3-1-3a65ee22d9b2@linux.spacemit.com/)\n\n> Treat firmware as idle until kicked after\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261129-pvr-fw-idle-after-boot-v1-1-f56572cc8f4c@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**riscv: defconfig: drop default or selected options**\n\nGuodong Xu riscv defconfig 정리 6/8은 CONFIG_BLK_CGROUP과 CONFIG_USB_CDNS3_STARFIVE 항목을 제거합니다. MEMCG·USB_CDNS3 선행 Kconfig에 의해 여전히 켜진다고 합니다.\n\n영향: arch/riscv/configs/defconfig는 CI·distro 기준 구성의 출발점이라, 중복 심볼을 줄이는 8패치 시리즈의 일부로 .config 동등성을 주장합니다.\n\n> The resulting .config does not change.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261129-riscv-defconfig-cleanup-v1-6-a1499084d8bc@oss.qualcomm.com/)\n\n시리즈 1–5·7–8 패치가 함께 머지되는지는 확인이 필요합니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "K1 CAN0 flexcan 바인딩·ECC·DTS 분리",
+      "url": "https://lore.kernel.org/linux-riscv/CH5PR19MB9971562362288E6AE5F4F4B596AC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/",
+      "note": "thread"
+    },
+    {
+      "title": "can: flexcan: add support for SpacemiT K1 CAN0 (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-riscv/CH5PR19MB9971562362288E6AE5F4F4B596AC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "K1 CAN0 clk-source 0·80 MHz",
+      "url": "https://lore.kernel.org/linux-riscv/CH5PR19MB9971565990F421482921CF595DAC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/",
+      "note": "thread"
+    },
+    {
+      "title": "K1 CAN0 DTS 패치 (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-riscv/CH5PR19MB9971565990F421482921CF595DAC4F2@CH5PR19MB997156.namprd19.prod.outlook.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "K3 eFuse NVMEM v4 COM260 검증",
+      "url": "https://lore.kernel.org/linux-riscv/20261129144250.3212056-1-duge1256@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "K3 eFuse root key/SSK 제외 (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-riscv/20261129144250.3212056-1-duge1256@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "drm/imagination runtime suspend v3",
+      "url": "https://lore.kernel.org/linux-riscv/20261127-img-pm-autosuspend-v3-1-3a65ee22d9b2@linux.spacemit.com/",
+      "note": "thread"
+    },
+    {
+      "title": "J722S Fixes 태그 논의",
+      "url": "https://lore.kernel.org/linux-riscv/DN7QK1JOUKNZ.3CL5H25O5N27L@linux.spacemit.com/",
+      "note": "thread"
+    },
+    {
+      "title": "firmware idle until kicked after boot",
+      "url": "https://lore.kernel.org/dri-devel/20261129-pvr-fw-idle-after-boot-v1-1-f56572cc8f4c@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv defconfig BLK_CGROUP·USB_CDNS3_STARFIVE 제거",
+      "url": "https://lore.kernel.org/linux-riscv/20261129-riscv-defconfig-cleanup-v1-6-a1499084d8bc@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv defconfig cleanup (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-riscv/20261129-riscv-defconfig-cleanup-v1-6-a1499084d8bc@oss.qualcomm.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "uartps RS-485 disable oops",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261113145000.17691-1-niko.mauno@vaisala.com/",
+      "note": "thread"
+    },
+    {
+      "title": "uartps RS-485 6.18 Tested-by",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261129163758.146604-1-eli.gavril@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RS-485 회귀 원인 커밋",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=fccc9d9233f9",
+      "note": "commit"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-29T18:26:15.340Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

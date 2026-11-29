@@ -1,0 +1,113 @@
+{
+  "id": "2026-11-30-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-11-30 rust_binder 동결·OOM — 툴체인",
+  "headline": "rust_binder에서 OOM·BR_FROZEN 실패 시 영구 frozen·listener wedge 패치가 연달아 올라왔고, x86 스택 카나리·EFI zboot ZSTD 정리도 이어집니다.",
+  "date": "2026-11-30",
+  "summary": "Adhyansh Verma의 rust_binder v3·v4는 동결 프로토콜 실패 경로에서 가용성과 알림 유실을 막는 쪽으로 보강되었습니다. Ard Biesheuvel·Nathan Chancellor 쪽은 Clang·kbuild·부트 페이로드와 Werror 빌드 이슈를 다루는 패치를 제출했습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "rust_binder: allocation failure 시 unfreeze 후 ENOMEM",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "Android Binder·rust_binder·프로세스 동결 ioctl 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128194924.53915-1-adhyanshverma2010@gmail.com/",
+      "if": "rust_binder freeze·unfreeze 경로에서 OOM이 나는 환경을 검증한다면",
+      "do": "v3에서 lock 아래 is_frozen·recv 플래그 내림, freeze_version 복구, 다중 binder context unfreeze 순서가 ENOMEM 반환 전에 지켜지는지 ioctl·할당 실패 주입으로 확인하세요",
+      "verify": "Greg K-H가 v3 간격 완화를 요청한 스레드와 unfreeze 스레드 원문을 대조하세요"
+    },
+    {
+      "title": "rust_binder: BR_FROZEN_BINDER 쓰기 실패 시 state 롤백",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "rust_binder freeze listener·Android IPC·Rust for Linux 드라이버 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261129100020.11665-1-adhyanshverma2010@gmail.com/",
+      "if": "freeze listener에 userspace 쓰기 실패(EFAULT 등)를 재현할 수 있다면",
+      "do": "v4의 generation·freeze_listener_epoch 롤백 후 push_work() 재큐로 후속 freeze 알림이 드롭되지 않는지 fault injection으로 확인하세요",
+      "verify": "Upstream C binder freeze listener의 동일 write-failure 패턴은 아직 확인이 필요합니다"
+    },
+    {
+      "title": "x86: stack cookie를 named address space로",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "x86 아키텍처·Clang 빌드·스택 프로텍터·KMSAN 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/llvm/20261127142346.788995-4-ardb+git@google.com/",
+      "if": "Clang으로 x86 커널·KMSAN·Werror 빌드를 돌린다면",
+      "do": "__stack_chk_guard address space 선언과 EXPORT_SYMBOL() 선행 패치 적용 후 스택 프로텍터·%gs 관련 회귀를 CI에서 감시하세요",
+      "verify": "KMSAN/LLVM CI에서 per-CPU %gs write 검출 회귀 여부는 확인이 필요합니다"
+    },
+    {
+      "title": "efi/zboot: ZSTD 출력 크기 메타데이터 정렬",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "EFI zboot·kbuild·부트 페이로드 압축 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-kbuild/20261126224400.10147-4-ardb@kernel.org/",
+      "if": "ZSTD zboot 이미지를 외부 로더나 표준 ZSTD 도구로 다룬다면",
+      "do": "해제 크기가 헤더·ZSTD22 메타데이터에 오도록 Makefile.lib·libstub 경로를 패치 후 산출물을 검증하세요",
+      "verify": "기존 zboot 이미지 하위 호환·재패키징 필요 여부는 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**x86: replace stack cookie hack with named address space**\n\nArd Biesheuvel 2패치는 x86 `__stack_chk_guard`를 Clang named address space로 선언해 세그먼트 접두사를 살리고, `__ADDRESSABLE()`이 심볼 고유 포인터 타입을 쓰게 해 address space 심볼의 EXPORT_SYMBOL()·asm/링커 해크 제거를 가능하게 합니다.\n\n영향: 스택 카나리는 Clang TLS/세그먼트 생성 버그를 피하려는 해크에 의존해 왔으며, 정리는 Clang 커널 빌드·KMSAN·Werror 환경에서 스택 프로텍터 회귀를 감시해야 하는 지점입니다.\n\n> annotating the C declaration with the correct address space is sufficient to coerce Clang into generating the appropriate prefixes for the memory operands.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261127142346.788995-4-ardb+git@google.com/)\n\n**rust_binder: rollback freeze listener state on BR_FROZEN_BINDER write failure**\n\nAdhyansh Verma v4는 `FreezeMessage::do_work()`에서 userspace 쓰기 실패 시 generation·`freeze_listener_epoch`로 경쟁을 막고 `is_pending`·`last_is_frozen`을 롤백한 뒤 `push_work()`로 재큐합니다.\n\n영향: EFAULT 등으로 BR_FROZEN_BINDER 전달이 실패하면 listener가 영구 wedged되어 freeze 알림이 조용히 드롭되므로 Rust Binder IPC·freeze 프로토콜 검증·fault injection 관심사입니다.\n\n> is_pending remains permanently true, causing all future freeze state notifications for this listener to be silently dropped in do_work().\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261129100020.11665-1-adhyanshverma2010@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**rust_binder: unfreeze process before returning on allocation failure**\n\nAdhyansh Verma v3는 unfreeze 시 `prepare_freeze_messages()` OOM이 나도 먼저 lock 아래 `is_frozen`·recv 플래그를 내리고, `freeze_version`으로 listener가 알림 누락을 복구하며, 다중 binder context를 모두 unfreeze한 뒤에만 ENOMEM을 반환합니다.\n\n영향: OOM 시 프로세스가 영구 frozen 상태로 남는 버그는 Rust Binder·Android freezer 프로토콜 soundness와 가용성을 깨므로 rust_binder 초기 머지선과 함께 추적해야 합니다.\n\n> Consequently, inner.is_frozen is never updated to IsFrozen::No, leaving the target process permanently frozen.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261128194924.53915-1-adhyanshverma2010@gmail.com/)\n\nGreg K-H 리뷰에서는 패치 간격 완화를 요청했습니다.\n\n> Please slow down.  Worst case, wait 24 hours between patches.  There is no rush here.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/2026112904-swimming-error-d7d2@gregkh/)\n\nv3 mainline 머지 일정과 C binder `ioctl_freeze()` 동일 OOM 경로 여부는 확인이 필요합니다.\n\n**efi/zboot: Put ZSTD output size where it belongs**\n\nArd Biesheuvel 시리즈는 EFI zboot ZSTD 페이로드의 압축 해제 크기를 프레임 끝 부록이 아니 헤더·ZSTD22 메타데이터에 넣도록 `scripts/Makefile.lib`와 libstub decompress 경로를 맞춥니다.\n\n영향: 표준 ZSTD 라이브러리가 기대하는 메타데이터 위치와 kbuild 산출물이 어긋나 외부 로더·도구가 zboot를 다루기 어렵고, 예정된 zboot ELF 다중 페이로드 작업의 선행 조건입니다.\n\n> the ZSTD decompressed payload size is not stored in the header where the standard library would look for it, but appended to the end\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-kbuild/20261126224400.10147-4-ardb@kernel.org/)\n\n**drm/amdgpu: Initialize data to NULL in imu_v13_0_program_rlc_ram()**\n\nNathan Chancellor v1은 Clang `-Wuninitialized`/`Werror`가 `imu_v13_0_program_rlc_ram()`의 미사용 `data` 인자를 오탐하는 문제에 `const u32 *data = NULL` 초기화로 대응합니다.\n\n영향: CONFIG_WERROR Clang 빌드에서 AMDGPU IMU v13 블록이 전면 빌드 실패할 수 있어 LLVM 커널 CI·드라이버 유지보수자는 soundness상 무해한 경로를 어떻게 억제하는지 봐야 합니다.\n\n> just initialize data to NULL to silence the warning, as it will need to be properly set up when support for calling program_imu_rlc_ram() is added.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261128-amdgpu-uninitialized-data-imu_v13_0-v1-1-e2c0ddb75ee7@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "Prestera `.ndo_start_xmit()` skb 누수 수정 후보는 netdev 런타임 드라이버 이슈로 툴체인 렌즈에서 제외되었습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "rust_binder unfreeze on allocation failure (v3)",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128194924.53915-1-adhyanshverma2010@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Greg K-H rust-for-linux review (patch pacing)",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/2026112904-swimming-error-d7d2@gregkh/",
+      "note": "thread"
+    },
+    {
+      "title": "x86 stack_chk_guard named address space",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261127142346.788995-4-ardb+git@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder BR_FROZEN_BINDER write failure rollback (v4)",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261129100020.11665-1-adhyanshverma2010@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "efi/zboot ZSTD metadata placement",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kbuild/20261126224400.10147-4-ardb@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amdgpu imu_v13_0 uninitialized data (Clang Werror)",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261128-amdgpu-uninitialized-data-imu_v13_0-v1-1-e2c0ddb75ee7@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-29T18:19:45.541Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
