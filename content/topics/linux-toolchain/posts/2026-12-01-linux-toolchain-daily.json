@@ -1,0 +1,118 @@
+{
+  "id": "2026-12-01-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-01 config·LLD 보수 — 툴체인",
+  "headline": "scripts/config 문자열 침묵 손상 수정, arm64 LLD 수렴 실패 패치, Rust vtable·PWM soundness 정비가 올라왔습니다.",
+  "date": "2026-12-01",
+  "summary": "kbuild와 Clang/LLD arm64 링크 쪽은 자동화·16K 페이지 설정에서 조용히 깨지던 경로를 고치는 패치가 제출되었습니다. Rust for Linux는 vtable optional 매크로 명명 규칙, PWM drvdata 정렬, clevo-laptop 스켈레톤 리뷰가 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "scripts/config: --set-str·--state 문자열 처리 수정",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "Kconfig·defconfig 자동화·linux-kbuild 담당",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/11/30/799",
+      "if": "CI나 스크립트가 scripts/config로 LOCALVERSION·CMDLINE 같은 문자열 Kconfig를 갱신한다면",
+      "do": "기존 할당 교체 시 `&` 확장과 `CONFIG_LOCALVERSION=\"-n\"` 등 --state 출력 공백 재현 여부를 패치 적용 전후로 비교하세요",
+      "verify": "kbuild-maintainer ACK 이후 stable 백포트 여부는 확인이 필요합니다"
+    },
+    {
+      "title": "arm64: LLD 링크 시 transient negative image size",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "arm64 Clang/LLD 빌드·링커 스크립트 유지보수 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/llvm/20261130175121.1358891-2-ardb+git@google.com/",
+      "if": "16K 페이지 등 설정에서 Clang/LLD arm64 커널 링크가 간헐 실패한다면",
+      "do": "SPAN_NR_ENTRIES 역스팬 시 1 반환 변경과 kimage_limit 해크 제거 빌드에서 수렴 오류가 사라지는지 LLVM CI에서 추적하세요",
+      "verify": "dc0a08394804 revert 후 INIT_IDMAP_DIR_PAGES·_end 기준 ID map 순환 의존 회귀 여부는 확인이 필요합니다"
+    },
+    {
+      "title": "rust: optional vtable 메서드 언더스코어 제거",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust for Linux 매크로·vtable 트레이트 작성자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261130-dev-optional-v2-1-c29e08707002@garyguo.net/",
+      "if": "vtable `#[optional]` 메서드에 `_` 접두사만 맞추느라 본문 없는 스텁을 쓰고 있다면",
+      "do": "v2에서 `#[allow(unused_variables)]`와 miscdevice 등 기존 호출부 접두사 제거가 Alice Ryhl Reviewed-by와 함께 의도대로인지 매크로 확장 결과를 확인하세요",
+      "verify": "v7.4 rust pull request 또는 mainline 머지 일정은 확인이 필요합니다"
+    },
+    {
+      "title": "rust: pwm Chip::new() 과정렬 drvdata 거부",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "Rust PWM 드라이버·Rust for Linux soundness 리뷰 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128032029.9516-1-pgovind2@uci.edu/",
+      "if": "PWM Chip drvdata 타입 정렬이 pwmchip_alloc 한도를 넘을 수 있다면",
+      "do": "v2의 `align_of::<T>() <= PWMCHIP_ALIGN` const_assert가 FerroLens가 보고한 미정렬 참조 경로를 compile-time에 막는지 빌드로 검증하세요",
+      "verify": "v2 linux-pwm·rust-for-linux ACK 및 mainline 머지 일정은 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**rust: macros: drop underscores from `#[optional]` methods**\n\nGary Guo v2는 `#[vtable]`의 `#[optional]` 메서드에 매크로가 `#[allow(unused_variables)]`를 붙여 본문 없는 선택 메서드에서도 매개변수에 언더스코어 접두사를 강제하지 않으며, miscdevice 등 기존 사용자의 `_device` 접두사를 제거합니다.\n\n영향: Rust for Linux 드라이버가 vtable 트레이트를 읽고 쓸 때 불필요한 명명 규칙이 사라져 매크로 API 일관성이 개선되며, v2는 Alice Ryhl Reviewed-by를 받았습니다.\n\n> Add `#[allow(unused_variables)]` to make underscore unnecessary and drop the prefix from existing users.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261130-dev-optional-v2-1-c29e08707002@garyguo.net/)\n\nv7.4 rust pull request 또는 mainline 머지 일정은 확인이 필요합니다.\n\n**scripts/config: fix string handling in --set-str and --state**\n\nDaniel Syauqi 2패치는 `scripts/config`의 `--set-str`가 기존 값을 바꿀 때 sed가 `&`를 이전 줄로 확장해 CMDLINE 등이 조용히 깨지는 문제와, `--state`가 `echo`로 `-n` 같은 값을 옵션으로 삼아 출력이 비는 문제를 고칩니다.\n\n영향: 자동화·CI가 `scripts/config`로 문자열 Kconfig를 다룰 때 침묵 손상 없이 LOCALVERSION·CMDLINE을 신뢰할 수 있어 kbuild 워크플로 회귀를 줄입니다.\n\n> When --set-str updates an existing assignment, an ampersand in the new value expands to the old config line.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/11/30/799)\n\n> With CONFIG_LOCALVERSION=\"-n\", querying --state LOCALVERSION exits successfully without printing any bytes.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/11/30/801)\n\nkbuild-maintainer ACK 후 stable 백포트 여부는 확인이 필요합니다.\n\n**arm64: Fix transient negative image size observed by the linker**\n\nArd Biesheuvel 패치는 LLD가 중간 패스에서 `_end`가 KIMAGE_VADDR 아래로 잡힐 때 `SPAN_NR_ENTRIES()`가 음수가 되어 'assignment to symbol foo does not converge'가 나는 문제를, 일시적 역스팬에서 1을 반환하도록 바꾸고 이전 LLD 회피용 kimage_limit 해크를 제거합니다.\n\n영향: 16K 페이지 등 설정에서 Clang/LLD arm64 커널 링크가 간헐 실패하므로 LLVM 커널 CI·relocatable arm64 빌드 담당자는 이 수정으로 수렴 실패를 추적해야 합니다.\n\n> LLD occasionally errors out with a mysterious 'assignment to symbol foo does not converge', usually with a 16k page size kernel config.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261130175121.1358891-2-ardb+git@google.com/)\n\n> #define SPAN_NR_ENTRIES(vstart, vend, shift) \\\n\t((vend) <= (vstart) ? 1 : (((vend) - 1) >> (shift)) - ((vstart) >> (shift)) + 1)\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261130175121.1358891-2-ardb+git@google.com/)\n\ndc0a08394804 revert 후 INIT_IDMAP_DIR_PAGES가 _end 기준일 때 ID map 순환 의존 회귀 여부는 확인이 필요합니다.\n\n**rust: pwm: reject over-aligned driver data in `Chip::new()`**\n\nPriya Bala Govindasamy v2는 `Chip::new()`에 `align_of::<T>() <= PWMCHIP_ALIGN` compile-time `const_assert!`를 넣어 `pwmchip_alloc()`이 ARCH_DMA_MINALIGN만 보장할 때 과정렬 drvdata로 인한 미정렬 참조(UB)를 막고, v3에서 Gary Guo 피드백대로 kernel prelude의 `align_of`를 쓰도록 정리할 예정입니다.\n\n영향: Rust PWM 추상화 soundness를 지키는 변경으로, FerroLens가 보고한 경로가 실제로 compile-time에 차단되므로 Rust for Linux 드라이버 작성자는 drvdata 정렬 상한을 알아야 합니다.\n\n> Fix this by rejecting over-aligned types in `Chip::new()` by asserting that T's alignment does not exceed PWMCHIP_ALIGN.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261128032029.9516-1-pgovind2@uci.edu/)\n\n> Thanks for pointing that out. I'll fix that in v3.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/CAPPBnEa7jG9jMJaF1irnQmBQY1LOs3y3ZARAtnKm_AZzUOjceg@mail.gmail.com/)\n\nv2 linux-pwm·rust-for-linux ACK 및 mainline 머지 일정은 확인이 필요합니다.\n\n**platform/x86: clevo-laptop: add minimal WMI driver skeleton and Kbuild plumbing**\n\nIlpo Järvinen이 clevo-laptop 시리즈 커밋 메시지의 불릿 나열·Kconfig 언급 과다를 지적했고, Nick Dowsett는 v2를 며칠 내 보내며 Rust bindings 변경을 반영하고 커밋 메시지 품질을 개선하겠다고 답했습니다.\n\n영향: 첫 in-tree Rust WMI 사용자인 clevo-laptop의 리뷰·문서 관행이 Rust for Linux 커뮤니티 기준에 맞춰지는 신호이며, v2 타이밍은 미병합 Rust WMI·LED 바인딩 의존과 맞물립니다(신뢰도 낮음 — 원문 인용 검증은 확인이 필요합니다).\n\n> Mostly, don't use bullet lists to describe kernel changes.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/DN8M8DCCA7OQ.3V4Q71NFH4DOM@gmail.com/)\n\n> I'll improve on these for v2, which I'm aiming to send in a couple of days to reflect a change to the Rust bindings.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/DN8M8DCCA7OQ.3V4Q71NFH4DOM@gmail.com/)\n\nclevo-laptop v2의 LED 모드 ambiguous associated type 빌드 수정 포함 여부와 rust: wmi v2와의 머지 순서는 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "net PCS fwnode provider API 후보는 netdev/phylink 드라이버 인프라로 LLVM·kbuild·Rust for Linux 툴체인 렌즈와 직접 관련이 적어 이번 수집에서 제외되었습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "rust optional vtable methods v2",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261130-dev-optional-v2-1-c29e08707002@garyguo.net/",
+      "note": "thread"
+    },
+    {
+      "title": "scripts/config --set-str ampersand sed expansion",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/30/799",
+      "note": "thread"
+    },
+    {
+      "title": "scripts/config --state LOCALVERSION -n",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/30/801",
+      "note": "thread"
+    },
+    {
+      "title": "arm64 LLD SPAN_NR_ENTRIES linker convergence",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261130175121.1358891-2-ardb+git@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust pwm Chip::new over-aligned drvdata",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261128032029.9516-1-pgovind2@uci.edu/",
+      "note": "thread"
+    },
+    {
+      "title": "rust pwm v3 align_of prelude feedback",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/CAPPBnEa7jG9jMJaF1irnQmBQY1LOs3y3ZARAtnKm_AZzUOjceg@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "clevo-laptop Rust WMI skeleton review",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/DN8M8DCCA7OQ.3V4Q71NFH4DOM@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-30T18:20:20.021Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "id": "2026-12-01-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-01 BPF·RCU 회귀 수정 — Perf/RT",
+  "headline": "lockdep·raw_tp·fentry와 RCU 특수 언락이 맞물린 스택 회귀가 연속 패치로 다뤄지고, Pixel·Tensor 쪽 RT 검증 수정도 이어집니다.",
+  "date": "2026-12-01",
+  "summary": "Sechang Lim의 BPF·RCU 순서·notrace 패치와 André Draszik의 USB·pinctrl RT 수정이 syzbot·Pixel 6 검증을 전제로 올라와 있습니다. Anton Protopopov의 fmod_ret ERR_PTR 태깅 확장은 attach 표면을 크게 넓힙니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "tracing"
+  ],
+  "highlights": [
+    {
+      "title": "raw_tp 재귀 가드 안 RCU 잠금",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "BPF raw_tp·lockdep·tracing 유지보수자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/11/30/2193",
+      "if": "lockdep와 raw_tp BPF를 함께 켠 tracing·RT 디버그 빌드를 돌린다면",
+      "do": "__bpf_trace_run()의 migrate·RCU 순서 변경 패치가 머지됐는지와 Fixes f7d327654b88 적용 여부를 확인하세요",
+      "verify": "빈 raw_tp 프로그램만으로 스택 오버플로가 재현되는지 lock_release tracepoint 경로에서 다시 검증하세요"
+    },
+    {
+      "title": "RCU 특수 언락 notrace",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "RCU·BPF trampoline·fentry/fexit 유지보수자",
+      "verifyLink": "https://patchew.org/linux/20261128061955.174288-1-rhkrqnwk98@gmail.com/",
+      "if": "PREEMPT_RT에서 BPF fentry/fexit가 RCU 언락 경로에 붙어 있다면",
+      "do": "v4 notrace 패치와 RCU 트리 경유(Acked-by Alexei Starovoitov) 머지 윈도우를 lore에서 추적하세요",
+      "verify": "Paul McKenney가 언급한 notrace RCU 비율 증가가 lockdep·ftrace 검증 범위에 미치는지 원문 스레드를 확인하세요"
+    },
+    {
+      "title": "tcpci_maxim lockdep·UAF",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·USB Type-C/tcpci_maxim·Android kernel-team",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-usb/20261125-max77759-wait-v2-4-9914b985c00b@linaro.org/T/",
+      "if": "Android USB-PD·PREEMPT_RT·CONFIG_PROVE_RAW_LOCK_NESTING CI를 운영한다면",
+      "do": "v3 4패치 시리즈의 pm_wakeup_event 스레드 핸들러 이동·vbus regulator UAF 수정을 Pixel 6 unload/reload 시나리오로 재현하세요",
+      "verify": "syzbot series waiting 상태와 linux-usb 머지 일정·stable Cc 범위는 아직 확인이 필요합니다"
+    },
+    {
+      "title": "fmod_ret ERR_PTR 태깅 확대",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "BPF fmod_ret·resolve_btfids·KCOV/오류 주입 실험 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/20261130180425.150703-1-a.s.protopopov@gmail.com/raw",
+      "if": "CONFIG_BPF_FMODRET_SCAN으로 오류 주입·스킵 실험을 한다면",
+      "do": "bpf-next v2(0/5)에서 포인터 반환 함수 추가 태깅과 IS_ERR() 제외 규칙이 빌드·selftest에 반영됐는지 확인하세요",
+      "verify": "arm64 clang에서 태그 수 증가(14864 vs 13617)에 맞춰 attach 표면·런타임 UAF 위험을 selftest로 점검하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**rcu: Mark rcu_read_unlock_special() notrace**\n\nSechang Lim v4는 rcu_read_unlock_special()과 rcu_unlock_needs_exp_handling()에 notrace를 붙여 BPF fentry/fexit가 RCU 특수 언락 경로에 달렸을 때 트램폴린 재진입으로 스택이 넘치는 회귀를 막는다.\n\n영향: PREEMPT_RT·BPF 트레이싱을 함께 쓰는 팀은 fentry/fexit·RCU 상호작용 회귀와 RCU 트리 머지 일정을 같이 추적해야 하며, notrace 확대가 lockdep·raw_tp 디버깅 범위를 줄일 수 있다.\n\n> Mark rcu_read_unlock_special() notrace. rcu_unlock_needs_exp_handling()\nalso runs with .s set, so mark it notrace too.\n\n[원문 확인](https://patchew.org/linux/20261128061955.174288-1-rhkrqnwk98@gmail.com/)\n\n**usb: typec: tcpm/tcpci_maxim: lockdep, wakeup and vbus regulator fixes**\n\nAndré Draszik v3(4패치)은 tcpci_maxim에서 hard IRQ의 pm_wakeup_event()를 스레드 핸들러로 옮기고, IRQ 요청 전 wakeup 초기화, unbind 시 vbus regulator UAF, sink-only에서의 잘못된 VBUS 에러 로그를 고친다.\n\n영향: PREEMPT_RT에서 IRQF_ONESHOT 하드 IRQ 경로의 sleeping spinlock(lockdep invalid wait context)과 Android USB-PD 스택의 UAF는 모바일 RT·lockdep CI에서 바로 터질 수 있어 Google Tensor/Pixel 계열 통합 테스트가 필요하다.\n\n> Call pm_wakeup_event() from the threaded IRQ handler instead of the\n  hard IRQ handler (the driver uses IRQF_ONESHOT\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-usb/20261125-max77759-wait-v2-4-9914b985c00b@linaro.org/T/)\n\n**bpf: Take the RCU lock inside the raw_tp recursion guard**\n\nSechang Lim 패치는 __bpf_trace_run()에서 마이그레이션을 먼저 끈 뒤 재귀 가드 안에서만 rcu_read_lock()/unlock을 잡도록 바꿔 lockdep tracepoint 재진입 스택 오버플로를 고친다.\n\n영향: lockdep와 raw_tp BPF를 함께 켠 tracing·RT 디버그 환경에서 빈 프로그램만으로도 스택 오버플로가 날 수 있어 bpf_trace_run·RCU 순서 변경은 bpf/perf-rt 검증 파이프라인에 직접 영향을 준다.\n\n> Disable migration first, check the recursion guard, and take the RCU\nread lock inside it.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/11/30/2193)\n\n**pinctrl: samsung: keep bus clock enabled**\n\nAndré Draszik v2는 samsung pinctrl이 레지스터 접근마다 clk_enable/disable 하며 PREEMPT_RT에서 irq_desc::lock을 잡은 threaded IRQ나 hard IRQ에서 sleeping enable_lock을 얻는 패턴을 없애고, probe에서 devm_clk_get_optional_enabled()로 pclk를 켠 채 유지한다.\n\n영향: Tensor gs101 등에서 lockdep가 contention 시에만 invalid wait context를 보고하므로, PREEMPT_RT·PROVE_RAW_LOCK_NESTING 빌드에서 GPIO/IRQ 경로의 간헐 lockdep·데드락 위험을 줄이는 핵심 수정이다.\n\n> On PREEMPT_RT,\nspinlock_t turns into a sleeping lock and must not be acquired in hard\ninterrupt context or while holding a raw_spinlock_t.\n\n[원문 확인](https://ci.syzbot.org/patches/0774daea-5eb2-4c50-91eb-3907f96aa621)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Tag fmod_ret functions that return ERR_PTR()**\n\nAnton Protopopov v2 bpf-next(0/5)는 resolve_btfids가 ERR_PTR() 반환 포인터 함수도 fmod_ret 태깅하도록 확장하고, IS_ERR()로 NULL로 바꾸는 경로·seq_file ops·호출자 깨짐 함수는 제외한다.\n\n영향: CONFIG_BPF_FMODRET_SCAN으로 오류 주입·스킵 실험을 하는 팀은 포인터 반환 커널 함수 대상이 급증해 attach 표면과 잘못된 태그로 인한 런타임 UAF 위험이 커지므로 빌드·selftest 변경을 추적해야 한다.\n\n> In an arm64 vmlinux built with clang this series tags 1263 functions\nwhich return a pointer: 14864 functions are tagged instead of 13617.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261130180425.150703-1-a.s.protopopov@gmail.com/raw)"
+    },
+    {
+      "heading": "기타",
+      "body": "RCU notrace v4는 Alexei Starovoitov가 RCU 트리 경유를 요청했고 Paul E. McKenney는 트레이스 불가 RCU 함수 비율 증가를 우려하며 Joel Fernandes의 머지 시점을 묻고 있다. Joel이 이번 머지 윈도우에 패치를 받는지는 확인이 필요하다.\n\n> I am getting a bit worried about the increasing fraction of RCU functions\nthat cannot be traced, but:\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/e972958d-0c90-4449-8c77-abd1820cdbcb@paulmck-laptop/raw)\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/11/28/791)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "rcu notrace v4 (Patchew)",
+      "url": "https://patchew.org/linux/20261128061955.174288-1-rhkrqnwk98@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RCU tree routing (openwall)",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/28/791",
+      "note": "thread"
+    },
+    {
+      "title": "Paul McKenney notrace concern",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/e972958d-0c90-4449-8c77-abd1820cdbcb@paulmck-laptop/raw",
+      "note": "thread"
+    },
+    {
+      "title": "tcpci_maxim v3 syzbot series",
+      "url": "https://ci.syzbot.org/series/18d35282-2aa8-4d41-a91f-5959c968dd84",
+      "note": "thread"
+    },
+    {
+      "title": "tcpci_maxim cover letter",
+      "url": "https://lore-kernel.gnuweeb.org/linux-usb/20261125-max77759-wait-v2-4-9914b985c00b@linaro.org/T/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf RCU inside recursion guard",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/30/2193",
+      "note": "thread"
+    },
+    {
+      "title": "bpf RCU guard (Patchew)",
+      "url": "https://patchew.org/linux/20261130151752.1529419-1-rhkrqnwk98@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "pinctrl samsung syzbot series",
+      "url": "https://ci.syzbot.org/series/2cab0b4f-3a7f-4c65-8833-d5071bd39c33",
+      "note": "thread"
+    },
+    {
+      "title": "pinctrl samsung patch text",
+      "url": "https://ci.syzbot.org/patches/0774daea-5eb2-4c50-91eb-3907f96aa621",
+      "note": "thread"
+    },
+    {
+      "title": "fmod_ret ERR_PTR v2 cover",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261130180425.150703-1-a.s.protopopov@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "fmod_ret syzbot search",
+      "url": "https://ci.syzbot.org/series/?search=Tag+fmod_ret+functions",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-30T18:25:17.317Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

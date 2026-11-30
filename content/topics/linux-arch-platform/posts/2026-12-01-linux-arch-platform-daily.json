@@ -1,0 +1,135 @@
+{
+  "id": "2026-12-01-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-01 arm64 ABI·MMC hang — 아키·플랫폼",
+  "headline": "arm64 HWCAP·SVA 정합, Rockchip SD 재부팅, KVM GCS abort, folded pgtable v3가 동시에 논의됐다.",
+  "date": "2026-12-01",
+  "summary": "Catalin Marinas는 HWCAP3_LS64_ACCDATA 노출과 IOMMU_SVA·fault 종류 불일치를 짚었고, NanoPi R2S는 power-off-delay-us로 UHS 재부팅 hang을 완화한다. Mark Brown KVM v22는 Data Abort ISS2.GCS 보존을, Yeoreum Yun v3는 pXdp_get() dummy 모델을 arm64 포함해 제안했다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "arm64",
+    "플랫폼"
+  ],
+  "highlights": [
+    {
+      "title": "arm64: HWCAP3_LS64_ACCDATA 문서·노출 정책 리뷰",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "arm64 cpufeature·elf_hwcaps·IOMMU SVA·디바이스 드라이버(PASID) 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/aw26TP1HH-oo1kjf@arm.com/",
+      "if": "st64bv0·SVA v2 시리즈와 distro defconfig에서 AT_HWCAP3와 IOMMU_SVA 조합을 쓰는 경우",
+      "do": "elf_hwcaps 문서 초안과 전용 Kconfig 제안이 lore 스레드에 반영되는지 추적하세요",
+      "verify": "PASID·디바이스 없이 st64bv0 사용 시 SIGBUS와 HWCAP 의미가 lore 인용과 일치하는지 확인하세요"
+    },
+    {
+      "title": "arm64: dts: rockchip: NanoPi R2S SD power-off-delay",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "NanoPi R2S·Rockchip rk3328 devicetree·mmc/UHS-I 재부팅 검증 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/010201a22d909746-21eeb94f-7a0a-408b-8c55-24572d7a64ea-000000@eu-west-1.amazonses.com/",
+      "if": "SDR104(UHS-I) 카드로 NanoPi R2S 재부팅 검증을 하는 경우",
+      "do": "sdmmc 노드 power-off-delay-us를 패치 값(10 ms)과 1.5 ms 이상 성공 보고를 기준으로 비교 테스트하세요",
+      "verify": "기본 1 ms 지연에서 hang·연장 지연에서 성공 여부를 lore 원문과 동일 조건으로 재현하세요"
+    },
+    {
+      "title": "KVM: arm64: Data Abort 주입 시 ISS2.GCS 보존 (v22)",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "KVM/arm64·GCS(FEAT_GCS) 게스트·nested virt 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261130-arm64-gcs-v22-8-80454edf47ea@kernel.org/",
+      "if": "GCS 게스트 또는 nested KVM에서 shadow stack 관련 data abort를 다루는 경우",
+      "do": "v22 패치의 kvm_vcpu_dabt_iss2() 경로가 머지 일정과 함께 테스트 플랜에 넣으세요",
+      "verify": "nested stage-2 전달 후 게스트가 일반 data access로 보지 않는지 lore 인용 시나리오를 확인하세요"
+    },
+    {
+      "title": "mm: compile-time folded pgtable에서 pXdp_get() 동작 변경 (v3)",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "arm64/riscv/loongarch 등 folded pgtable 빌드, mm·KVM pgtable 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261130-dummy_ptxp3-v3-0-456081a8ed0e@arm.com/",
+      "if": "arm64 CONFIG_PGTABLE_LEVEL=3·perf·KVM mmu 빌드에서 folded pud 로드를 보는 경우",
+      "do": "v3 시리즈의 pXdp_get() dummy 반환과 compile-time 검증이 자신의 아키 pgtable.h 변경에 미치는지 diff를 검토하세요",
+      "verify": "arm64 2·3단 페이지 테이블에서 redundant load 예시가 lore와 맞는지 프로파일링으로 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**arm64: dts: rockchip: NanoPi R2S SD power-off-delay**\n\nTobias Merkens 패치는 UHS-I(SDR104) SD 사용 NanoPi R2S에서 재부팅 시 hang을 줄이기 위해 sdmmc 노드에 power-off-delay-us = 10000(10 ms)을 추가한다. 기본 1 ms 지연으로는 동일 보드·카드에서 재부팅마다 실패했고 1.5 ms 이상에서 성공했다고 보고한다.\n\n영향: Rockchip rk3328 라우터 보드는 리부트 시 SoC 리셋 전에 카드 전원이 충분히 방전되지 않으면 1.8V UHS 상태가 남아 ROM/U-Boot가 3.3V로 읽지 못할 수 있어, mmc core의 power-off-delay-us를 DT로 튜닝하는 사례가 플랫폼 bring-up 체크리스트에 직접 연결된다.\n\n> every reboot hangs with the default delay, but every tested reboot succeeds with a delay of 1.5 ms or longer. The 10 ms is about seven times the shortest setting that worked.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/010201a22d909746-21eeb94f-7a0a-408b-8c55-24572d7a64ea-000000@eu-west-1.amazonses.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**arm64: HWCAP3_LS64_ACCDATA 문서·노출 정책 리뷰**\n\nCatalin Marinas는 Arnd Bergmann의 st64bv0/SVA v2 시리즈에 대해 HWCAP3_LS64_ACCDATA 설명이 PASID·디바이스 바인딩 없이 st64bv0 사용 시 SIGBUS를 낸다는 점을 강조하고, CONFIG_IOMMU_SVA=n에서 HWCAP만 켜지면 SIGILL과 맞지 않다며 전용 Kconfig로 HWCAP 노출을 제한하자고 제안했다.\n\n영향: arm64 플랫폼에서 SVA·공유 워크큐(st64bv0)를 쓰는 사용자·런타임은 AT_HWCAP3 비트 의미와 IOMMU_SVA 설정에 따라 실제 fault 종류가 달라지므로, ABI 문서와 feature 노출 정책을 함께 추적해야 한다. elf_hwcaps.rst 반영과 전용 Kconfig 없이 머지될 때 distro defconfig 정책은 확인이 필요하다.\n\n> without a device and PASID the instruction will trigger SIGBUS. ... HWCAP3_LS64_ACCDATA implies the support of CPU only.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/aw26TP1HH-oo1kjf@arm.com/)\n\n**KVM: arm64: Data Abort 주입 시 ISS2.GCS 보존 (v22)**\n\nMark Brown v22 08/16 패치는 GCS 데이터 접근으로 인한 Data Abort의 ESR ISS2.GCS 비트가 nested stage-2 fault 전달·외부 abort 합성 과정에서 유실되는 문제를 고치고, kvm_vcpu_dabt_iss2()로 GCS 게스트에 해당 비트만 복원한다.\n\n영향: arm64 GCS 게스트·nested KVM에서는 평범한 data abort로 잘못 주입되면 게스트 shadow stack 처리가 깨지므로, GCS 시리즈(v22)와 함께 가상화 스택을 다루는 플랫폼 엔지니어가 ISS2 보존 경로를 확인해야 한다. v22 전체 머지·stable 백포트 범위는 확인이 필요하다.\n\n> KVM loses this bit when it forwards a nested stage-2 fault ... The guest then sees an ordinary data access.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261130-arm64-gcs-v22-8-80454edf47ea@kernel.org/)\n\n**mm: compile-time folded pgtable에서 pXdp_get() 동작 변경 (v3)**\n\nYeoreum Yun v3(20패치)는 compile-time folded pgtable에서 pXdp_get()이 dummy 엔트리를 반환하도록 바꿔 folded 레벨의 불필요한 READ_ONCE 로드를 줄이고, arm64 CONFIG_PGTABLE_LEVEL=3의 perf 등에서 중복 pud 로드가 남는 사례를 다룬다. arm·riscv kvm/mmu 등 아키별 수정과 compile-time 검증이 포함된다.\n\n영향: arm64 2·3단 페이지 테이블 빌드·perf·KVM 경로는 공통 mm 헬퍼 변경에 민감하며, dummy 엔트리 모델은 새 pXdp_get() 기반 코드의 컴파일 타임 제약을 바꾼다. mm-unstable·for-next 머지 일정은 확인이 필요하다.\n\n> make pXdp_get() return a dummy entry for compile-time folded page tables ... validate dummy entries at compile time\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261130-dummy_ptxp3-v3-0-456081a8ed0e@arm.com/)\n\n**soc/mfd: Synaptics SL2610 system controller (v3)**\n\nJisheng Zhang v3 06/13은 SL2610 SoC의 SOC/MCU/AVIO/CPU syscon 블록마다 clock·reset·pinctrl MFD 자식 디바이스를 sl2610-syscon 드라이버로 생성한다. v2 대비 드라이버가 drivers/mfd/sl2610-syscon.c로 옮겨졌다.\n\n영향: Synaptics SL261X RDK bring-up은 syscon 기반 clk/rst/pinctrl 프로바이더가 선행되어야 하며, Linus Walleij가 pinctrl 분리를 요청한 만큼 시리즈 분할·v3 리베이스 상태를 플랫폼 담당자가 추적해야 한다. v3 13패치와 pinctrl 분리 시리즈의 머지 순서는 확인이 필요하다.\n\n> Create the clock, reset and pin controller platform devices implemented by each SL2610 system control block.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261130170352.12853-7-jszhang@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "arm64 HWCAP3_LS64_ACCDATA·IOMMU_SVA 리뷰",
+      "url": "https://lore.kernel.org/linux-arm-kernel/aw26TP1HH-oo1kjf@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "st64bv0·HWCAP3_LS64_ACCDATA v2 시리즈",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/26/2429",
+      "note": "thread"
+    },
+    {
+      "title": "NanoPi R2S power-off-delay-us",
+      "url": "https://lore.kernel.org/linux-arm-kernel/010201a22d909746-21eeb94f-7a0a-408b-8c55-24572d7a64ea-000000@eu-west-1.amazonses.com/",
+      "note": "thread"
+    },
+    {
+      "title": "mmc power-off-delay-us 프로퍼티",
+      "url": "https://lists.openwall.net/linux-kernel/2026/08/06/1718",
+      "note": "thread"
+    },
+    {
+      "title": "KVM arm64 GCS Data Abort v22",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261130-arm64-gcs-v22-8-80454edf47ea@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "ARM ESR Data Abort ISS2.GCS",
+      "url": "https://support.arm.com/documentation/ddi0487/md/-Part-D-The-AArch64-System-Level-Architecture/-Chapter-D24-AArch64-System-Register-Descriptions/-D24-2-General-system-control-registers/-D24-2-46-ESR-EL3--Exception-Syndrome-Register--EL3-",
+      "note": "article"
+    },
+    {
+      "title": "compile-time folded pgtable pXdp_get v3",
+      "url": "https://lore.kernel.org/linux-riscv/20261130-dummy_ptxp3-v3-0-456081a8ed0e@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "dummy_ptxp3 v3 riscv 리스트",
+      "url": "http://lists.infradead.org/pipermail/linux-riscv/2026-November/102666.html",
+      "note": "thread"
+    },
+    {
+      "title": "Synaptics SL2610 sl2610-syscon v3",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261130170352.12853-7-jszhang@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "SL2610 pinctrl 분리 리뷰 요청",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/26/1874",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-11-30T18:27:43.424Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
