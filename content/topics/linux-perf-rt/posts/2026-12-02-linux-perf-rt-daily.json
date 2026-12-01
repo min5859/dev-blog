@@ -1,0 +1,141 @@
+{
+  "id": "2026-12-02-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-02 PPC32·DL·SRCU — Linux Perf/RT",
+  "headline": "PPC32 eBPF JIT·DL cpuset·PREEMPT_RT cputime·SRCU barrier와 struct_ops light skeleton이 동시에 논의됩니다.",
+  "date": "2026-12-02",
+  "summary": "WiFi AP급 PPC32에서 eBPF CLAT가 패닉을 낸 JIT 버그 수정, isolcpus=domain cpuset 이동 시 DL total_bw 음수, PREEMPT_RT softirq 선점과 cputime 불일치가 linux-rt-devel·bpf 쪽에서 이어집니다. SRCU defer 경로 barrier 조기 반환은 KASAN UAF로 이어질 수 있어 tracing·BPF 스택이 주목합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "eBPF",
+    "SCHED_DEADLINE"
+  ],
+  "highlights": [
+    {
+      "title": "srcu: nested defer에서 srcu_barrier() 조기 반환",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "SRCU·BPF memalloc/tasks_trace·PREEMPT_RT tracing 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/20261201175532.72556-1-parri.andrea@gmail.com/raw",
+      "if": "sleepable BPF·call_rcu_tasks_trace()·perf NMI/kprobe에서 call_srcu() 중첩 후 barrier 직후 메모리를 건드린다면",
+      "do": "Andrea Parri 패치와 35a26d87042b defer 맥락을 bpf-next·rcu/tree 머지 순서와 함께 추적하세요",
+      "verify": "KASAN slab-use-after-free 재현과 kprobe/NMI 중첩 시나리오를 스레드 원문에서 확인하세요"
+    },
+    {
+      "title": "powerpc32/bpf: BPF-to-BPF·폴딩 회귀",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PowerPC 32비트 eBPF JIT·네트워크 임베디드 BPF 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261201165313.413960-1-lukas@lukasstockner.de/",
+      "if": "PPC32 하드웨어에서 eBPF 서브프로그램·CLAT류 프로그램을 운영한다면",
+      "do": "Lukas Stockner v2 7패치 시리즈 머지·v6.6 백포트 가능 여부를 확인 필요 상태로 모니터하세요",
+      "verify": "커버 레터의 WiFi AP CLAT 패닉 기술과 syzbot 시리즈 링크를 대조하세요"
+    },
+    {
+      "title": "cgroup/cpuset: root domain DL 대역폭 예약",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "SCHED_DEADLINE·cpuset·isolcpus 운영·PREEMPT_RT 통합 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-rt-devel/d4a16a945a86cb55a3d5595f5a96726efee18bbd.1796146461.git.mathieu.desnoyers@efficios.com/raw",
+      "if": "isolcpus=domain·다중 root domain에서 cgroup cpuset으로 DL 태스크를 옮긴다면",
+      "do": "Mathieu Desnoyers v13 16/36과 7f51412a415d 출발 커밋을 포함한 시리즈 리뷰를 진행하세요",
+      "verify": "total_bw가 0 미만이 되어 deadline 태스크가 거부되는 재현 설명을 원문에서 확인하세요"
+    },
+    {
+      "title": "sched/cputime: PREEMPT_RT softirq 선점 계정",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·스케줄러 cputime·irqtime 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-rt-devel/61e7928eb0fd6d946528fd3d067e6a0446fd2b78.1796148059.git.cyyzero16@gmail.com/raw",
+      "if": "PREEMPT_RT에서 /proc·cgroup CPU 통계로 RT 워크로드를 튜닝한다면",
+      "do": "Yiyang Chen 패치와 Fixes 8b1c04acad08 softirq RT 인지 커밋을 한 묶음으로 보세요",
+      "verify": "선점 가능 softirq에서 CPUTIME_SOFTIRQ 오계정 설명을 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**powerpc32/bpf: fix BPF-to-BPF calls and instruction folding**\n\nLukas Stockner v2(7패치)는 PPC32 eBPF JIT에서 서브프로그램 호출 규약·5번째 인자·인자 레지스터 추적을 고치고, MOV/MOVSX 3-피연산 폴딩의 잘못된 dst 재사용·점프 타깃 폴딩을 막습니다.\n\n영향: eBPF 서브프로그램과 verifier 삽입 zext MOV가 잘못 JIT되면 AP급 PPC32에서 커널 패닉까지 이어져, 임베디드 BPF·CLAT류 배포는 해당 시리즈 머지·백포트를 추적해야 합니다. v2 bpf 트리 머지 시점과 v6.6 백포트 upstream 가능 여부는 확인 필요입니다.\n\n> We found these bugs in an eBPF-based CLAT program on various WiFi APs,\nwhere it would trigger kernels panics on PPC32 hardware\n\n[원문 확인](https://lore.kernel.org/bpf/20261201165313.413960-1-lukas@lukasstockner.de/)\n\n**cgroup/cpuset: Reserve the bandwidth in the root domain a task moves to**\n\nMathieu Desnoyers v13 16/36은 cpuset 마이그레이션 시 SCHED_DEADLINE 대역폭 예약 CPU를 dl_task_bw_reserve_cpu()로 task affinity·root domain에 맞게 고르고 dl_bw_resv_cpu에 기록합니다.\n\n영향: isolcpus=domain·다중 root domain에서 cgroup 이동만으로 total_bw가 음수가 되면 이후 모든 DL 태스크가 거부될 수 있어 RT·파티션 스케줄링 환경은 이 패치와 v13 시리즈를 함께 봐야 합니다. v13 36패치 linux-rt-devel 머지 일정과 우선순위 상속 분리 시리즈 적용 순서는 확인 필요입니다.\n\n> In testing, the total_bw of that root domain went below zero when T\ndied. It then refused every deadline task\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/d4a16a945a86cb55a3d5595f5a96726efee18bbd.1796146461.git.mathieu.desnoyers@efficios.com/raw)\n\n**sched/cputime: Account for softirq preemption on PREEMPT_RT**\n\nYiyang Chen 패치는 PREEMPT_RT에서 선점 가능한 softirq 때문에 누락·과다 청구되던 IRQ/softirq 시간을 __schedule() 진입과 softirq 서빙 태스크 재선택 시점에 맞춥니다.\n\n영향: PREEMPT_RT에서 /proc·cgroup CPU 통계와 스케줄러 IRQ 시간이 틀어지면 RT 워크로드 튜닝·부하 분석이 왜곡되므로 softirq RT화(8b1c04acad08) 후속 수정으로 봐야 합니다. linux-rt 브랜치 백포트 필요성은 확인 필요입니다.\n\n> On PREEMPT_RT, softirq\nexecution is preemptible, so another task can run on the CPU without\nan intervening irqtime update.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/61e7928eb0fd6d946528fd3d067e6a0446fd2b78.1796148059.git.cyyzero16@gmail.com/raw)\n\n**sched/deadline: Keep a departing constrained task until its next period**\n\nMathieu v13 05/36은 constrained SCHED_DEADLINE 태스크가 클래스를 떠날 때 0-lag과 다음 주기 중 늦은 시점까지 대역폭·데드라인을 유지하고 dl_inactive_pending로 inactive_task_timer()와 조율합니다.\n\n영향: 반복적인 sched_setattr()로 DL↔OTHER를 오가며 대역폭을 초과 실행하는 holes를 막아 RT 데드라인 보장 테스트·프로덕션 워크로드에 직접 영향을 줄 수 있습니다. confidence가 medium이므로 Sashiko가 지적한 inactive_task_timer() 경쟁이 v13에서 해소됐는지는 원문으로 확인이 필요합니다.\n\n> Between 0ms and 500ms, it can run 12ms, not 10ms.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/835511935d961be832cbaf24e902762d1926e611.1796146461.git.mathieu.desnoyers@efficios.com/raw)\n\n**srcu: Make srcu_barrier() wait for nested deferred callbacks**\n\nAndrea Parri 패치는 defer 경로에서 NMI/kprobe로 중첩된 call_srcu()가 srcu_data에 아직 체인되지 않은 채 srcu_barrier()가 먼저 반환하는 틈을 srcu_defer_wait_staging()으로 막습니다.\n\n영향: BPF call_rcu_tasks_trace()·perf NMI/kprobe에서 call_srcu()가 중첩될 수 있어 barrier 뒤 UAF가 가능하며, sleepable BPF·RCU defer(35a26d87042b)를 쓰는 RT·tracing 스택은 이 수정을 추적해야 합니다. 인트리 경로 실제 호출자 존재 여부는 확인 필요입니다.\n\n> BUG: KASAN: slab-use-after-free in func2+0x6d/0x70 [srcu_defer_nmi]\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261201175532.72556-1-parri.andrea@gmail.com/raw)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**bpf: Support struct_ops in light skeletons**\n\nSiddharth Nayyar v3(4패치)는 light skeleton(bpftool gen skeleton -L)이 libbpf 없이도 커널이 객체 BTF 이름으로 BPF_MAP_TYPE_STRUCT_OPS·BPF_PROG_TYPE_STRUCT_OPS link 맵을 해석·갱신하도록 합니다.\n\n영향: libbpf/BTF FD 없이 로더만 배포하는 환경에서 struct_ops(예: tcp_congestion_ops)를 쓰는 eBPF·관측성 스택은 커널 syscall 경로와 gen_loader ABI 변경을 같이 따라가야 합니다. non-link struct_ops 맵 거부 정책이 기존 libbpf 앱에 미치는 영향과 bpf-next 머지 일정은 확인 필요입니다.\n\n> Currently, light skeletons do not support\nBPF_MAP_TYPE_STRUCT_OPS maps or BPF_PROG_TYPE_STRUCT_OPS programs\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261201-lskel-struct-ops-v3-0-057f3d23ac0c@google.com/raw)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "powerpc32/bpf v2 series (syzbot)",
+      "url": "https://ci.syzbot.org/series/d43173b8-9abc-4e9d-940b-725bfad7ced2",
+      "note": "thread"
+    },
+    {
+      "title": "powerpc32/bpf: CLAT panic on PPC32 (cover)",
+      "url": "https://lore.kernel.org/bpf/20261201165313.413960-1-lukas@lukasstockner.de/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: struct_ops in light skeletons v3",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261201-lskel-struct-ops-v3-0-057f3d23ac0c@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "cgroup/cpuset: DL bandwidth reserve on migrate",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/d4a16a945a86cb55a3d5595f5a96726efee18bbd.1796146461.git.mathieu.desnoyers@efficios.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Fix bandwidth check/update when migrating tasks between exclusive cpusets",
+      "url": "https://github.com/torvalds/linux/commit/7f51412a415d",
+      "note": "commit"
+    },
+    {
+      "title": "sched/cputime: softirq preemption on PREEMPT_RT",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/61e7928eb0fd6d946528fd3d067e6a0446fd2b78.1796148059.git.cyyzero16@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "softirq: Make softirq control and processing RT aware",
+      "url": "https://github.com/torvalds/linux/commit/8b1c04acad08",
+      "note": "commit"
+    },
+    {
+      "title": "sched/deadline: departing constrained task until next period",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/835511935d961be832cbaf24e902762d1926e611.1796146461.git.mathieu.desnoyers@efficios.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko review: inactive_task_timer race",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/sashiko-outbox-243957@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "srcu: srcu_barrier() and nested deferred callbacks",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261201175532.72556-1-parri.andrea@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "srcu: RCU defer staging context",
+      "url": "https://github.com/torvalds/linux/commit/35a26d87042b",
+      "note": "commit"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-01T18:25:01.675Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

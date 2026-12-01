@@ -1,0 +1,136 @@
+{
+  "id": "2026-12-02-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-02 MTE 클리어 API — Arch·Platform",
+  "headline": "arm64 MTE clear API 정리, ARM folded pgtable 정리, powerpc KVM PAGE_OFFSET 논쟁, Cortina·TI K3 bring-up 신호가 겹친 하루입니다.",
+  "date": "2026-12-02",
+  "summary": "Pierre-Clément Tosi의 arm64 MTE v4 시리즈는 태그만·데이터+태그 제로를 나눈 mte_tag_clear_page[s]()·mte_clear_page[s]()를 제안했습니다. TI AM62PX wakeup dtsi는 ti-k3-dts-next에 이미 적용됐고, book3s_32 KVM PAGE_OFFSET 패치는 tlbsx 마스크 논쟁으로 멈춘 상태로 보입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "arm64",
+    "powerpc",
+    "devicetree"
+  ],
+  "highlights": [
+    {
+      "title": "arm64: mte_tag_clear_page[s]()·mte_clear_page[s]() 도입",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "arm64 MTE·mm(page_alloc)·KVM/arm64 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261201-mte-page-api-v1-4-5e38d19462ea@google.com/",
+      "if": "tag_clear_highpages·__GFP_ZEROTAGS·KVM·hugetlb 후속 정리 경로를 맡고 있다면",
+      "do": "v4 4/4에서 분리된 API 시맨틱과 asm mte_zero_clear_page_tags() 재작성 diff를 따라가며 호출면을 정리하세요",
+      "verify": "머지 전 lore 스레드에서 helpers·highpage·folio 순서와 mm selftest 영향을 원문으로 확인하세요"
+    },
+    {
+      "title": "ARM: arch/arm custom pgdp_get() 제거",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "ARM 32-bit pgtable·dummy_ptxp3 시리즈 추적자",
+      "verifyLink": "https://lists.infradead.org/pipermail/linux-riscv/2026-December/105710.html",
+      "if": "Yeoreum Yun dummy_ptxp folded pgtable v4 시리즈를 ARM 32비트에서 추적 중이라면",
+      "do": "공통 mm static inline pgdp_get()로 전환된 04/20 패치를 빌드 매트릭스에 넣어 pgd 접근 회귀를 점검하세요",
+      "verify": "READ_ONCE 매크로에 의존하던 out-of-tree ARM 코드 영향은 원문과 상위 시리즈 링크로 확인하세요"
+    },
+    {
+      "title": "powerpc: book3s_32 KVM 유연 PAGE_OFFSET (리뷰 정지)",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "powerpc KVM book3s_32·PAGE_OFFSET 비표준 defconfig 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/408cb5f5-7497-4318-b7a5-fb3dbc707a53@kernel.org/",
+      "if": "비표준 PAGE_OFFSET Booke/KVM 보드를 운영한다면",
+      "do": "tlbsx 마스크가 rounddown_pow_of_two(PAGE_OFFSET)-1일 때 기존 ~CONFIG_PAGE_OFFSET과 달라질 수 있으니 게스트 TLB 경로를 재검증할 준비를 하세요",
+      "verify": "Christophe vs Arnd 해석과 linuxppc/issues#334 연관은 스레드에서 확인 필요로 두세요"
+    },
+    {
+      "title": "TI K3 AM62PX k3-am62p-wakeup.dtsi",
+      "priority": "중",
+      "impactType": "release",
+      "affectedAudience": "TI K3 AM62P devicetree·wakeup 검증 담당",
+      "verifyLink": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211576.html",
+      "if": "AM62P efuse GP_SW1 wakeup을 검증해야 한다면",
+      "do": "ti-k3-dts-next의 bf8189420743 적용분을 기준으로 suspend/resume wake 경로 테스트를 계획하세요",
+      "verify": "linux-next·mainline cherry-pick 일정과 추가 pinctrl/clock DT 의존성은 아직 원문에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**arm64: dts: ti: Add k3-am62p-wakeup.dtsi for AM62PX efuse GP_SW1**\n\nJudith Mendez v3는 AM62PX efuse GP_SW1 wakeup용 k3-am62p-wakeup.dtsi를 추가합니다. TI maintainer Vignesh는 커밋 bf8189420743328ec2598af1a47b298ed8e5ca45를 ti-k3-dts-next 브랜치에 이미 적용했다고 회신했습니다.\n\n영향: wakeup 소스 DT fragment가 ti 플랫폼 트리에 들어가야 suspend/resume·efuse wake 경로 검증이 가능하므로 mainline 반영 흐름을 볼 가치가 있습니다.\n\n> I have applied the following to branch ti-k3-dts-next on [1]. ... commit: bf8189420743328ec2598af1a47b298ed8e5ca45\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211576.html)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**arm64: Introduce mte_[tag_]clear_page[s]()**\n\nPierre-Clément Tosi v4 4/4는 MTE bulk 연산을 태그만·데이터+태그 제로로 나누어 mte_tag_clear_page[s]()·mte_clear_page[s]() API를 도입하고, asm의 mte_zero_clear_page_tags()를 재작성한 뒤 기존 심볼은 호환 래퍼로 남깁니다.\n\n영향: arm64 MTE·mm 경로에서 clear_page 계열과 정렬된 새 프리미티브가 __GFP_ZEROTAGS·KVM·hugetlb 후속 정리의 공통 호출 표면이 됩니다.\n\n> Provide concise and convenient \"clear-all\" helpers: mte_clear_page[s](). ... mte_tag_clear_page[s](p[, n], t)        0          t\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211428.html)\n\n**ARM: mm: remove custom pgdp_get()**\n\nDavid Hildenbrand v4 04/20은 pgd_t가 더 이상 배열이 아니므로 arch/arm의 `#define pgdp_get(pgpd) READ_ONCE(*pgdp)`를 제거하고 공통 mm의 static inline pgdp_get()을 쓰도록 합니다.\n\n영향: folded pgtable 빌드·perf·KVM 등에서 pgd 접근 패턴이 바뀌는 dummy_ptxp 시리즈와 직접 연결됩니다.\n\n> Now that pgd_t is no longer an array, rely on the common code pgdp_get(), which is a static inline function that returns pgd_t.\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-riscv/2026-December/105710.html)\n\n**powerpc: kvm: allow flexible PAGE_OFFSET**\n\nChristophe Leroy v3 04/10은 book3s_32 KVM이 고정 0xc0000000 가정을 버리고 PAGE_OFFSET에 따라 segment register 복원·tlbsx 주소 마스크를 계산하도록 수정합니다. 리뷰에서는 tlbsx 마스크 비트 폭 지적이 이어지며 시리즈 진행이 멈춘 상태로 보입니다.\n\n영향: 비표준 PAGE_OFFSET 보드에서 세그먼트·1:1 MMU 에뮬레이션 경로가 커널 가상 레이아웃에 묶이므로 마스크 요건이 틀리면 게스트/호스트 TLB 탐색이 잘못될 수 있습니다.\n\n> asm volatile(\"tlbsx 0, %0\" : : \"b\" (eaddr & (rounddown_pow_of_two(PAGE_OFFSET)-1))); ... eaddr & 0x7fffffff\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211556.html)\n\n**dt-bindings: Cortina CS7542 peripheral interrupt controller**\n\nFil Dunsky v6 1/2는 CS75xx SoC에서 저속 주변 15개 소스가 하나의 GIC IRQ를 공유하는 peripheral INTC binding(cortina,cs7542-intc.yaml)을 추가합니다. v6 2/2에서 irqchip 드라이버가 함께 제안됩니다.\n\n영향: GIC 하위 mux/mask INTC가 선행되어야 GPIO·I2C·SPI 등 DT 인터럽트 라우팅이 완성되므로 v6 리뷰 상태를 추적해야 합니다.\n\n> The low speed peripherals of the Cortina Systems CS75xx SoCs share one GIC interrupt. A small controller in the peripheral register block reports which of its 15 sources are asserted\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211532.html)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "arm64 MTE clear page API v4 (infradead)",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211428.html",
+      "note": "thread"
+    },
+    {
+      "title": "arm64 MTE page API v1-4 (lore)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261201-mte-page-api-v1-4-5e38d19462ea@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "ARM remove custom pgdp_get (infradead)",
+      "url": "https://lists.infradead.org/pipermail/linux-riscv/2026-December/105710.html",
+      "note": "thread"
+    },
+    {
+      "title": "dummy_ptxp3 v4-4 (lore)",
+      "url": "https://lore.kernel.org/linux-riscv/20261201-dummy_ptxp3-v4-4-9dec1da6a49a@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "powerpc KVM PAGE_OFFSET (infradead)",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211556.html",
+      "note": "thread"
+    },
+    {
+      "title": "powerpc KVM flexible PAGE_OFFSET (lore)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/408cb5f5-7497-4318-b7a5-fb3dbc707a53@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Cortina CS7542 INTC binding (infradead)",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211532.html",
+      "note": "thread"
+    },
+    {
+      "title": "CS75xx intc v6-1 (lore)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261201-cs75xx-intc-v6-1-bcd0a80afd62@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "TI k3-am62p-wakeup applied to ti-k3-dts-next",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1211576.html",
+      "note": "thread"
+    },
+    {
+      "title": "TI k3-am62p-wakeup.dtsi v3 (lore)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/179614717390.981930.14870805933289769347.b4-ty@b4/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-01T18:27:06.052Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
