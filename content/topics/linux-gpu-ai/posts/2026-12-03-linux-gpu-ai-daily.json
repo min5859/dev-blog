@@ -1,0 +1,138 @@
+{
+  "id": "2026-12-03-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-03 Xe VRAM RAS — GPU·AI",
+  "headline": "Xe가 drm-ras로 VRAM retire 페이지를 노출하는 v8, drm/sched NOP 의존성 정리, i915 DBUF 전역 상태 갱신, tyr 펌웨어 파서 KUnit이 dri-devel에 겹쳐 올라왔습니다.",
+  "date": "2026-12-03",
+  "summary": "Intel discrete GPU RAS·모니터링 스택은 Xe v8의 drm-ras/netlink UAPI 쪽을 먼저 추적하는 것이 좋습니다. N5105 DBUF phantom bandwidth와 SHIFT6mq DSI timeout 회귀 수정도 저전력·모바일 디스플레이 bring-up에 직결됩니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "drm/xe: Expose retired VRAM pages via drm-ras",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/xe·drm-ras·Intel GPU RAS 및 Level Zero/XPU Manager·IGT 담당",
+      "verifyLink": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660827.html",
+      "if": "Xe에서 VRAM 불량 페이지를 debugfs 대신 안정적인 인터페이스로 읽어야 한다면",
+      "do": "v8 3패치 시리즈와 enable_vram_page_offline configfs 리베이스 상태를 drm-tip CI에서 빌드·IGT·Level Zero sysman/XPU Manager 소비 경로와 함께 확인하세요",
+      "verify": "Sashiko가 지적한 존재하지 않는 xe_ras_get_enable_vram_page_offline() 호출과 v8.1 수정·compute-runtime PR 1071 머지 순서는 스레드에서 추가로 확인하세요"
+    },
+    {
+      "title": "drm/i915/display: Refresh global state after non-atomic sanitization",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/i915 display·DBUF/QGV bandwidth·Intel Atom/Jasper Lake 등 저전력 bring-up",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/intel-gfx/20261126020213.3412946-1-hanson.wang@ugreen.com/",
+      "if": "TGL 이후 저가 Intel에서 QGV bandwidth 검사가 합법적인 atomic commit를 거부한다면",
+      "do": "v2 RESEND의 intel_display_update_hw_state()와 drm-intel-next 푸시 분기에서 N5105 DBUF sanitization 재현과 modeset을 재검증하세요",
+      "verify": "i915.CI.Full 실패가 패치 회귀인지 인프라 노이즈인지, stable/backport 대상 라인은 아직 확인이 필요합니다"
+    },
+    {
+      "title": "drm/sched: Eliminate NOP dependencies at insertion time",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "drm/sched·Panther/Panthor·VirtIO GPU 등 job dependency를 다루는 드라이버 유지보수",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/02/1768",
+      "if": "Panthor 등에서 컨테이너 fence로 동일 큐 NOP 의존성을 건너뛰는 경로를 다룬다면",
+      "do": "v4 1/3의 drm_sched_job_add_dependency() 삽입 시점 same-entity 검사가 dependency XArray 오버헤드를 줄이는지 워크로드로 측정하세요",
+      "verify": "v4 2/3 unwrapped helper와 drm-misc/drm-next 랜딩 시점, 기존 호출부 동작 변화 여부는 원문 스레드를 따라가세요"
+    },
+    {
+      "title": "drm/tyr: KUnit tests and fixes for the firmware parser",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/tyr(Mali CSF)·Rust for Linux·RK3588 등 Tyr bring-up",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/3A70BA02-A671-44DB-B5D3-0D67C88A7785@collabora.com/T/",
+      "if": "linux-firmware 밖 펌웨어 이미지를 Tyr MCU VM에 매핑하기 전에 검증한다면",
+      "do": "RESEND 0/3 KUnit 스위트와 겹치는 VA·과대 섹션 거부 패치 2–3을 로컬 빌드에서 실행하고 malformed 샘플로 회귀를 보세요",
+      "verify": "drm-rust-next 머지 일정과 overlapping VA 거부가 기존 linux-firmware 이미지와 맞는지는 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/i915/display: Refresh global state after non-atomic sanitization**\n\nv2 RESEND가 intel_display_update_hw_state()를 도입해 non-atomic sanitization 이후 BW·DBUF bandwidth·CDCLK 전역 계정을 다시 맞추며, N5105에서 DBUF sanitization 후 pipe B에 남던 196000 kB/s·1 plane phantom 상태를 제거합니다. Ville Syrjälä가 2026-12-02에 drm-intel-next로 푸시했습니다.\n\n영향: TGL 이후 저가 Intel 플랫폼에서 QGV bandwidth 검사가 stale 전역 상태로 합법적인 atomic commit를 거부하면 디스플레이 modeset·고대역폭 워크로드가 실패하므로 i915/Xe display 백포트 후보입니다.\n\n> After DBUF sanitization had cleared pipe B's local plane state, the global bandwidth state still accounted for 196000 kB/s and one plane.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/intel-gfx/20261126020213.3412946-1-hanson.wang@ugreen.com/)\n\n**drm/panel: visionox-rm69299: Move off/sleep DSI commands to disable()**\n\nv2가 SET_DISPLAY_OFF와 ENTER_SLEEP DCS 명령을 unprepare()에서 disable()로 옮겨 DSI 링크가 살아 있을 때 실행하게 하고, unprepare()는 전원만 끕니다. Doug Anderson이 disable() 반환값은 v3에서 0으로 바꿀 것이라 리뷰했습니다.\n\n영향: prepare_prev_first 하에서 SHIFT6mq(msm DSI)는 화면 blank마다 DSI timeout(-110)과 dmesg 오류가 나므로, 패널 콜백 순서는 Qualcomm mobile display 경로의 기본 디버깅 이슈입니다.\n\n> Sending the display-off and enter-sleep DCS commands from unprepare() therefore causes DSI timeouts on every screen blank/unblank on the SHIFT6mq\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/11/26/2910)\n\n> The above should be `return 0;`. The old code didn't consider it a fatal error if mipi_dsi_dcs_set_display_off_multi() failed.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/02/2698)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/xe: Expose retired VRAM pages via drm-ras**\n\nv8(3패치)가 drm-ras retired-pages 노드 타입과 netlink/uapi 스펙을 추가하고, Xe가 오프라인·대기 중 VRAM 페이지와 최대 retire 한도를 안정적인 drm-ras 인터페이스로 노출합니다. v8은 enable_vram_page_offline configfs 속성에 맞춰 리베이스했으며 IGT·Level Zero sysman·XPU Manager가 소비자로 명시됩니다.\n\n영향: Intel discrete GPU 운영·모니터링 스택은 debugfs vram_bad_pages 대신 drm-ras/netlink로 VRAM 불량 페이지를 읽어야 하며, 머지 전 빌드 깨짐은 drm-tip CI와 RAS 통합 일정에 직접 영향을 줍니다.\n\n> Rebase on the enable_vram_page_offline configfs attribute, which fixes the build on today's drm-tip (Riana).\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660820.html)\n\n> Register a drm-ras retired-pages node so userspace gets them, and the maximum number of pages that can be retired, through a stable interface.\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660827.html)\n\n> No such function exists in the tree; xe_ras.h declares xe_ras_get_disable_vram_page_offline(xe), which returns true when VRAM page offlining is disabled.\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660831.html)\n\n**drm/sched: Eliminate NOP dependencies at insertion time**\n\nv4 시리즈 1/3이 drm_sched_job_add_dependency() 삽입 시점에 drm_sched_entity_can_skip_dependency()로 동일 entity의 NOP 의존성을 XArray에 넣지 않도록 하고, prepare_job() 경로용 기존 제거 로직은 유지합니다.\n\n영향: Panthor 등이 컨테이너 fence를 풀어 같은 큐 의존성을 건너뛰려 할 때, 불필요한 fence가 dependency 배열에 쌓이면 스케줄러 오버헤드와 파이프라이닝 기회가 줄어 모든 drm_sched 사용자 드라이버에 영향을 줍니다.\n\n> At this point, the job is already attached an entity, and we can do the same-entity check there, so we don't insert the fence in the XArray in the first place.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/02/1768)\n\n**drm/tyr: KUnit tests and fixes for the firmware parser**\n\nRESEND 0/3 시리즈가 tyr_fw_parser KUnit 스위트를 추가하고, 겹치는 VA 범위와 VA 범위보다 큰 섹션 데이터를 parse 단계에서 거부하도록 parser를 고칩니다. Sami Tolvanen이 패치 2–3에 co-developed-by 태그 추가에 동의했습니다.\n\n영향: drm/tyr 펌웨어 파서는 linux-firmware 밖의 악의·손상 이미지를 MCU VM에 매핑하기 전에 검증해야 하며, 오류 경로 테스트 부재는 Rust GPU 드라이버의 보안·안정성 리스크입니다.\n\n> The parser also accepted two kinds of malformed images, so the gap is closed by patches 2 and 3.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/3A70BA02-A671-44DB-B5D3-0D67C88A7785@collabora.com/T/)\n\n> Sure, feel free to add the tags.\n\n[원문 확인](https://lkml.indiana.edu/2611.3/12534.html)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/xe v8: enable_vram_page_offline configfs 리베이스",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660820.html",
+      "note": "thread"
+    },
+    {
+      "title": "drm/xe v8: drm-ras retired-pages 노드",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660827.html",
+      "note": "thread"
+    },
+    {
+      "title": "drm/xe v8: Sashiko 빌드 실패 리뷰",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg660831.html",
+      "note": "thread"
+    },
+    {
+      "title": "drm/sched v4: NOP dependency 삽입 시점 제거",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/02/1768",
+      "note": "thread"
+    },
+    {
+      "title": "drm/i915 display: non-atomic sanitization 후 전역 상태 갱신",
+      "url": "https://lore-kernel.gnuweeb.org/intel-gfx/20261126020213.3412946-1-hanson.wang@ugreen.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/i915: drm-intel-next 푸시 확인",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/axBaBuybsl-pgyVW@intel.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Patchwork i915 CI BAT rev2",
+      "url": "https://lore-kernel.gnuweeb.org/intel-gfx/179568324650.91070.18265241028148925544@9ac1b63fe3ea/",
+      "note": "changelog"
+    },
+    {
+      "title": "drm/tyr: 펌웨어 파서 KUnit RESEND",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/3A70BA02-A671-44DB-B5D3-0D67C88A7785@collabora.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr: co-developed-by 태그",
+      "url": "https://lkml.indiana.edu/2611.3/12534.html",
+      "note": "thread"
+    },
+    {
+      "title": "visionox-rm69299: DSI off/sleep을 disable()로 이동",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/26/2910",
+      "note": "thread"
+    },
+    {
+      "title": "visionox-rm69299: disable() 반환값 리뷰",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/02/2698",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-02T18:30:52.180Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

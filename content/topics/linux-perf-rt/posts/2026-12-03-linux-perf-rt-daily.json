@@ -1,0 +1,121 @@
+{
+  "id": "2026-12-03-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-03 filemap·XDP 회귀 — Perf/RT",
+  "headline": "folio lock 하 PG_dropbehind 정리와 i40e XSK 큐 순서, BPF pack_mutex IBPB 분리가 RT·고부하 경로의 핵심 신호입니다.",
+  "date": "2026-12-03",
+  "summary": "mm/filemap dropbehind 락 순서 수정 시리즈와 i40e AF_XDP queue pair shutdown 순서 교정이 stable·net 후보로 논의되고 있습니다. notrace 전역 시맨틱 변경은 빌드타임 검증 없이는 합의가 막히는 상태이며, BPF JIT pack 할당에서 IBPB 대기를 mutex 밖으로 옮기는 성능 패치가 bpf-next에 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "mm/filemap: PG_dropbehind를 folio lock 아래에서 클리어",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "mm/filemap·writeback·fadvise 경로 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261202142513.2951661-1-usama.arif@linux.dev/",
+      "if": "POSIX_FADV_DONTNEED·대형 folio(XFS)에서 page cache 버림이나 WB_DONTCACHE vmstat 드리프트를 추적 중이라면",
+      "do": "Usama Arif 4패치 시리즈의 락 순서·조건부 WB_DONTCACHE_DIRTY 조정과 Hellwig의 헬퍼 분리 제안을 검토하세요",
+      "verify": "머지·백포트 전에 lore 스레드에서 경쟁 조건 설명과 패치별 리뷰 상태를 원문으로 확인하세요"
+    },
+    {
+      "title": "i40e: XSK queue pair를 VSI shutdown 순서에 맞춤",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "i40e·AF_XDP zero-copy·네트워크 드라이버 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261202-b4-i40e-xsk-queue-order-v1-1-737cfb5a0146@boondocker.io/",
+      "if": "X710에서 AF_XDP zero-copy setup/teardown이나 Tx ring disable timeout을 재현 중이라면",
+      "do": "단일 queue pair에서 Rx보다 Tx를 먼저 끄던 순서를 VSI 전체 shutdown/startup 순서와 맞춘 패치를 벤치 환경에 적용해 보세요",
+      "verify": "동일 하드웨어에서 12큐 고볼륨 반복 테스트 결과와 net 머지·stable Cc 일정은 스레드 원문으로 확인하세요"
+    },
+    {
+      "title": "bpf: branch predictor flush를 pack_mutex 밖으로 이동",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "BPF JIT·보안 완화(branch predictor flush) 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/26a5c907d23cecb956f46f4bb07d229e85e6b907.1796223449.git.xukuohai@huawei.com/",
+      "if": "RT/BPF 워크로드에서 bpf_prog_pack_alloc 지연이나 pack_mutex hold time이 의심되면",
+      "do": "IBPB(IPI 대기)를 별도 flush 경로로 옮기고 pack_dirty_seq/pack_flush_seq로 dirty pack을 추적하는 변경을 bpf-next 트리에서 따라가세요",
+      "verify": "x86 외 아키텍처의 bpf_arch_pred_flush 지연 특성은 아직 확인이 필요하며 원문 스레드를 참고하세요"
+    },
+    {
+      "title": "notrace를 inline에서 __always_inline로 옮기는 v3 시리즈",
+      "priority": "중",
+      "impactType": "project",
+      "affectedAudience": "ftrace·BPF JIT·livepatch·아키텍처 tracing 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261202121150.15e37fc8@gandalf.local.home/",
+      "if": "PREEMPT_RT·livepatch·tracing이 겹치는 notrace 경계 회귀를 모니터링 중이라면",
+      "do": "Hiramatsu의 전역 시맨틱 변경 반대와 Rostedt의 inline nop Kconfig·__always_inline 대안 논의를 리뷰 일정에 반영하세요",
+      "verify": "다음 리비전에 Kconfig 우회안이 들어가는지와 x86 objtool 외 정적 검증 계획은 원문에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**mm/filemap: clear PG_dropbehind on lookup under the folio lock**\n\nUsama Arif 4패치 시리즈 중 2/4는 folio lock 아래에서 PG_dropbehind를 지우고, dropbehind가 실제로 클리어되고 folio가 dirty일 때만 WB_DONTCACHE_DIRTY를 감소시킵니다. Christoph Hellwig는 dropbehind/WB_DONTCACHE 정리 로직을 헬퍼로 분리하면 가독성이 좋아질 것이라고 제안했습니다.\n\n영향: POSIX_FADV_DONTNEED·대형 folio(XFS) 조합에서 page cache가 의도대로 버려지지 않는 회귀와 WB_DONTCACHE vmstat 드리프트를 막는 stable 후보 수정의 핵심 락 순서입니다. RT/고부하 환경에서 folio lock과 writeback 경로를 추적하는 엔지니어가 머지·백포트 전에 경쟁 조건을 봐야 합니다.\n\n> Lookups clear PG_dropbehind without the folio lock, racing with dirtying and cleaning, so WB_DONTCACHE_DIRTY drifts.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261202142513.2951661-1-usama.arif@linux.dev/)\n\n**mm/filemap (후속 논의)**\n\n> Not urgent, but at some point it would be really nice to split this logic into a helper as it really distracts from the main logic in the function.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261202162014.GA4653@lst.de/)\n\n시리즈가 mm-core/for-next 또는 stable 큐에 들어가는 시점과 각 패치별 Reviewed-by/Acked-by 상태는 확인이 필요합니다.\n\n**i40e: stop XSK queue pairs in VSI shutdown order**\n\ni40e 단일 queue pair disable/enable이 Tx를 Rx보다 먼저 끄던 순서를 VSI 전체 shutdown/startup 순서(announce Tx disable→disable Rx→wait erratum→disable Tx/XDP Tx, enable은 Rx before Tx)와 맞춥니다.\n\n영향: AF_XDP zero-copy 풀 전환 중 X710에서 Tx ring disable timeout과 네트워크 정지가 reproducible했고, 순서만 고친 빌드는 12큐·고볼륨에서 100회 setup/teardown이 통과했다고 보고됩니다. XDP/고처리량 벤치·RT 호스트에서 회귀 여부를 확인할 가치가 있습니다.\n\n> On the same X710, the order-only change completed 100 high-volume AF_XDP setup/teardown cycles at 12 queues without a queue timeout.\n\n[원문 확인](https://lore.kernel.org/bpf/20261202-b4-i40e-xsk-queue-order-v1-1-737cfb5a0146@boondocker.io/)\n\nnet 트리 머지·stable Cc 채택 일정과 다른 Intel NIC 드라이버의 동일 클래스 버그 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Move notrace from inline to __always_inline**\n\nnotrace를 inline에서 __always_inline로 바꾸는 v3 시리즈(22패치)에 Masami Hiramatsu가 아키텍처 전역에 걸친 notrace→traceable static inline 호출을 compile-time에 잡을 objtool급 도구 없이는 반대한다고 답했고, Steven Rostedt는 모든 inline을 nop로 만드는 Kconfig와 진짜 인라인이 필요하면 __always_inline를 쓰자고 제안했습니다.\n\n영향: ftrace/BPF/kprobe notrace 경계는 PREEMPT_RT·livepatch·tracing이 겹치는 대표 회귀면입니다. 전역 의미 변경 전에 빌드타임 검증이나 Kconfig 우회안이 합의되지 않으면 머지가 지연될 수 있습니다.\n\n> So, I am opposed to making global semantic changes before such tools are in place.\n\n> Could simply add a config to make all inline nops. If you really need something inlined, you use __always_inline.\n\n[원문 확인](https://lore.kernel.org/bpf/20261202121150.15e37fc8@gandalf.local.home/)\n\n**bpf: Move branch predictor flush out of pack_mutex**\n\nbpf_prog_pack_alloc()에서 x86 IBPB(IPI 대기)를 pack_mutex 밖의 별도 flush 경로로 옮기고, pack_dirty_seq/pack_flush_seq 세대 카운터로 mutex 밖에서 dirty가 된 pack을 추적합니다.\n\n영향: pack_mutex 안에서 전 CPU IBPB를 기다리면 BPF JIT pack 할당이 길게 블록되어 스루풋·지연에 직접 영향을 줍니다. bpf-next에 올라온 변경은 RT/BPF 워크로드에서 lock hold time을 줄이는 성능 수정입니다.\n\n> On x86 the flush sends IPI to all CPUs to do IBPB, and waits for each CPU to complete. This is a heavy operation inside a mutex\n\n> A pack is dirty if its dirty generation is greater than the flush generation.\n\n[원문 확인](https://lore.kernel.org/bpf/26a5c907d23cecb956f46f4bb07d229e85e6b907.1796223449.git.xukuohai@huawei.com/)\n\n**mm: various (urgent?) fixes, part 3**\n\nDavid Hildenbrand 32패치 mm 수정 묶음(part 3)에 대한 후속으로, 새 리비전을 내일 정도 예정하며 다음 주 초 mm-core/for-next 적재를 목표로 하고 ksm+migrate 관련 패치 리뷰를 특히 요청했습니다.\n\n영향: KSM·khugepaged·migrate·uffd 등 merge window 직전 급한 mm 버그 묶음은 메모리 압박·RT selftest 환경에서 회귀 신호로 이어질 수 있어, 어떤 패치가 선행 Linus 제출 대상인지 추적 가치가 있습니다.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/fa0f997b-589b-4329-9a37-4da3525f7c6a@kernel.org/)\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261129-fixes_core_3-v1-0-f66094116801@kernel.org/)\n\n리비전 respin 후 -next 적재 목록과 ksm+migrate 각 패치의 최종 리뷰 상태는 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "mm/filemap: PG_dropbehind 시리즈 cover",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261202142513.2951661-1-usama.arif@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "mm/filemap: Hellwig 헬퍼 분리 제안",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261202162014.GA4653@lst.de/",
+      "note": "thread"
+    },
+    {
+      "title": "notrace __always_inline v3 논의",
+      "url": "https://lore.kernel.org/bpf/20261202121150.15e37fc8@gandalf.local.home/",
+      "note": "thread"
+    },
+    {
+      "title": "i40e XSK queue pair shutdown 순서",
+      "url": "https://lore.kernel.org/bpf/20261202-b4-i40e-xsk-queue-order-v1-1-737cfb5a0146@boondocker.io/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: branch predictor flush out of pack_mutex",
+      "url": "https://lore.kernel.org/bpf/26a5c907d23cecb956f46f4bb07d229e85e6b907.1796223449.git.xukuohai@huawei.com/",
+      "note": "thread"
+    },
+    {
+      "title": "mm various fixes part 3 후속",
+      "url": "https://lore.kernel.org/linux-rt-devel/fa0f997b-589b-4329-9a37-4da3525f7c6a@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "mm various fixes part 3 cover",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261129-fixes_core_3-v1-0-f66094116801@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-02T18:26:34.373Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

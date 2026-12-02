@@ -1,0 +1,133 @@
+{
+  "id": "2026-12-03-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-03 LZ4 벤더 전환 — Linux 툴체인",
+  "headline": "lib/lz4 upstream 벤더 전환과 Kconfig·s390 Rust 빌드 수정이 툴체인 트랙에서 동시에 올라왔습니다.",
+  "date": "2026-12-03",
+  "summary": "Michal Wilczynski v3는 포크 LZ4를 끊고 upstream 소스를 그대로 vendor하며 API를 정리하고, Hamdy Abou El Anein v2는 checkkconfigsymbols가 visible if 심볼을 놓치던 문제를 고칩니다. Jan Polensky의 s390 Rust 플래그 전환과 Gary Guo pin-init 문서, Ian Rogers lan966x skb 수정도 함께 추적할 만합니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "lib/lz4: upstream vendor 및 API 정리",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "lib/lz4·zram·f2fs·erofs·압축 백엔드 및 kbuild libc 헤더 통합 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20261202-lz4-vendor-upstream-v3-0-a53bffa82fbb@samsung.com/",
+      "if": "zram·f2fs·erofs 또는 부트 압축 경로에서 lib/lz4를 직접 다룬다면",
+      "do": "LZ4_decompress_fast() 제거와 stream 타입 변경에 맞춰 호출부와 성능 트레이드오프를 v3 시리즈 기준으로 검토하세요",
+      "verify": "llvm 리스트 원문에서 bounds check 결함 근거와 vendor·빌드 적응 방식을 확인하세요"
+    },
+    {
+      "title": "checkkconfigsymbols: visible if 심볼 스캔",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "Kconfig·kbuild 스크립트 및 서브시스템 Kconfig 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20261202131558.6820-1-info@daylightlinux.ch/",
+      "if": "서브시스템 Kconfig에 visible if 조건을 쓰거나 CI에서 orphan CONFIG를 잡는다면",
+      "do": "v2 패치 반영 후 checkkconfigsymbols로 이전에 누락되던 미정의 심볼이 다시 잡히는지 로컬·CI에서 돌려보세요",
+      "verify": "linux-kbuild 스레드에서 statement matcher 변경과 scripts 트리 머지 여부는 아직 확인이 필요합니다"
+    },
+    {
+      "title": "s390/rust: force-frame-pointers 전환",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "s390 Rust for Linux 및 arch/s390 kbuild 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261202163721.2587240-1-japo@linux.ibm.com/",
+      "if": "최신 rustc로 s390 Rust for Linux 커널 크레이트를 빌드한다면",
+      "do": "arch/s390 Makefile의 -Cforce-frame-pointers=y 전환을 적용하지 않으면 +backchain 거부로 빌드가 즉시 실패할 수 있으니 패치를 선반영하세요",
+      "verify": "rust-for-linux 스레드의 rustc 오류 메시지와 Makefile diff를 대조해 확인하세요"
+    },
+    {
+      "title": "net: lan966x PTP xmit skb 누수 수정",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "LLVM 커널 빌드·Microchip LAN966x PTP netdev 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20261201174325.1434854-1-irogers@google.com/",
+      "if": "Clang allyesconfig 또는 -Werror LLVM 빌드로 netdev 경로를 감사한다면",
+      "do": "PTP TX 타임스탬프 슬롯 고갈 시 -EBUSY 반환 경로가 skb를 소비하지 않는 규약 위반인지 v2 수정과 함께 회귀 테스트를 검토하세요",
+      "verify": "llvm 스레드와 Fixes가 가리키는 타임스탬프 커밋을 링크로 열어 원인 커밋과 수정을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**lib/lz4: stop forking upstream LZ4, vendor it instead**\n\nMichal Wilczynski v3 18패치 시리즈는 lib/lz4 포크를 중단하고 upstream LZ4 소스를 그대로 vendor한 뒤 빌드 시 커널 API로 적응하며, LZ4_decompress_fast() 제거·zram/f2fs/erofs 호출부 정리와 stream 타입 불완전화 등 공개 API를 바꿉니다.\n\n영향: 수년간 수동 cherry-pick으로 벌어진 upstream 격차에 경계 검사 없는 LZ4_decompress_fast() 같은 실제 결함이 남아 있어, zram·f2fs·부트 압축·LLVM allied 빌드를 추적하는 팀은 vendor 전환과 API 변경을 함께 검토해야 합니다.\n\n> the forked LZ4_decompress_fast() has no bounds checks on its input, so corrupted input reads past its end and before the output buffer.\n\n[원문 확인](https://lore.kernel.org/llvm/20261202-lz4-vendor-upstream-v3-0-a53bffa82fbb@samsung.com/)\n\n> This series vendors the upstream sources unmodified and adapts them at build time, so a re-sync becomes a directory copy\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261202-lz4-vendor-upstream-v3-0-a53bffa82fbb@samsung.com/raw)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**scripts: checkkconfigsymbols: detect references in visible if statements**\n\nHamdy Abou El Anein v2는 scripts/checkkconfigsymbols.py가 Kconfig 메뉴의 visible if 조건에만 등장하는 심볼을 스캔하지 않던 문제를 고쳐, 해당 조건을 기존 심볼 추출 경로에 포함시킵니다.\n\n영향: Kconfig 정리·심볼 검증 스크립트는 kbuild/CI에서 orphan·미정의 CONFIG를 잡는 1차 방어선이라, i915·I2C·media 등 visible if를 쓰는 서브시스템 유지보수와 kbuild 담당자는 이 수정으로 조용히 빠지던 심볼 오류를 다시 탐지할 수 있습니다.\n\n> checkkconfigsymbols.py does not recognize menu visibility conditions, so undefined Kconfig symbols referenced only in a \"visible if\" statement are silently missed.\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261202131558.6820-1-info@daylightlinux.ch/)\n\n**s390/rust: Use -Cforce-frame-pointers instead of -Ctarget-feature=+backchain**\n\nJan Polensky 패치는 최신 rustc가 s390x에서 거부하는 -Ctarget-feature=+backchain 대신 arch/s390 Makefile에서 -Cforce-frame-pointers=y로 backchain LLVM 속성을 켜도록 Rust 빌드 플래그를 바꿉니다.\n\n영향: s390 Rust for Linux는 backchain과 -Zpacked-stack 조합에 의존하므로, rustc 업그레이드를 쓰는 RfL·s390 빌드 담당자는 이 플래그 전환 없이는 커널 Rust 크레이트 빌드가 즉시 실패합니다.\n\n> error: target feature `backchain` cannot be enabled with `-Ctarget-feature`: use `-Cforce-frame-pointers` compiler flag instead\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261202163721.2587240-1-japo@linux.ibm.com/)\n\n**rust: pin-init: document self-referential feature**\n\nGary Guo v2는 rust/pin-init crate에서 #[pin_data] 매크로의 안전한 self-referential 생성 기능을 설명하는 문서 섹션과 예제를 rust/pin-init/src/lib.rs에 추가합니다.\n\n영향: pin-init은 Rust 드라이버 초기화 패턴의 핵심이라, RfL 드라이버 작성자는 이 문서 없이는 self-referential pin 구조를 안전하게 쓰는 규약을 코드만으로 따라가기 어렵습니다.\n\n> Add a section to the documentation of `#[pin_data]` macro about the safe self-referential creation feature.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261202-dev-pin-init-doc-v2-1-987d6f92adca@garyguo.net/)\n\n**net: lan966x: Free skb when PTP TX timestamp request fails in xmit**\n\nIan Rogers v2(토론 인용)는 PTP TX 타임스탬프 슬롯 고갈 시 lan966x_port_xmit()가 -EBUSY를 그대로 반환해 skb가 해제되지 않던 경로에서 dev_kfree_skb_any()·dev_core_stats_tx_dropped_inc() 후 NETDEV_TX_OK를 반환합니다.\n\n영향: 버그는 Clang allyesconfig 감사로 발견됐고 dev_xmit_complete()의 skb 소비 규약 위반이므로, LLVM 경고를 -Werror로 키우는 빌드 담당과 LAN966x PTP 사용자 모두 netdev 수명 버그 회귀를 추적할 가치가 있습니다.\n\n> Because dev_xmit_complete() treats negative return values (< NET_XMIT_MASK) as packets already consumed by the driver, skb is never freed or requeued, leaking the sk_buff\n\n[원문 확인](https://lore.kernel.org/llvm/20261201174325.1434854-1-irogers@google.com/)\n\n[원문 확인](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=77eecf25bd9d)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "checkkconfigsymbols visible if (lore)",
+      "url": "https://lore.kernel.org/linux-kbuild/20261202131558.6820-1-info@daylightlinux.ch/",
+      "note": "thread"
+    },
+    {
+      "title": "checkkconfigsymbols visible if (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kbuild/20261202131558.6820-1-info@daylightlinux.ch/raw",
+      "note": "thread"
+    },
+    {
+      "title": "LZ4 vendor upstream v3 (lore)",
+      "url": "https://lore.kernel.org/llvm/20261202-lz4-vendor-upstream-v3-0-a53bffa82fbb@samsung.com/",
+      "note": "thread"
+    },
+    {
+      "title": "LZ4 vendor upstream v3 (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261202-lz4-vendor-upstream-v3-0-a53bffa82fbb@samsung.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "s390 Rust force-frame-pointers (lore)",
+      "url": "https://lore.kernel.org/rust-for-linux/20261202163721.2587240-1-japo@linux.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "s390 Rust force-frame-pointers (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261202163721.2587240-1-japo@linux.ibm.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "pin-init self-referential doc v2 (lore)",
+      "url": "https://lore.kernel.org/rust-for-linux/20261202-dev-pin-init-doc-v2-1-987d6f92adca@garyguo.net/",
+      "note": "thread"
+    },
+    {
+      "title": "pin-init self-referential doc v2 (raw)",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261202-dev-pin-init-doc-v2-1-987d6f92adca@garyguo.net/raw",
+      "note": "thread"
+    },
+    {
+      "title": "lan966x PTP xmit skb fix (lore)",
+      "url": "https://lore.kernel.org/llvm/20261201174325.1434854-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "lan966x timestamping commit",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=77eecf25bd9d",
+      "note": "commit"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-02T18:21:39.078Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

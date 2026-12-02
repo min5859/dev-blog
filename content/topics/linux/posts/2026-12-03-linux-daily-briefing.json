@@ -1,0 +1,156 @@
+{
+  "id": "2026-12-03-linux-daily-briefing",
+  "topic": "linux",
+  "title": "2026-12-03 TCP·AppArmor 회귀 — 리눅스 개발",
+  "headline": "고부하 TCP에서 잘못된 연결 끊김과 AppArmor 프로필 로드 실패가 제안·수정 중이며, linux-next 통합 스냅샷이 갱신됐습니다.",
+  "date": "2026-12-03",
+  "summary": "accept 큐 경쟁으로 나가는 잘못된 TCP RST와 AppArmor tags 프로필의 -EPROTO 회귀가 메일링에서 논의되고 있습니다. 5.10 LTS 종료와 stable 7.3.7·mainline 7.4-rc5는 기존과 같이 유지되는 가운데 next-20261202가 등록됐습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "TCP",
+    "AppArmor",
+    "LTS"
+  ],
+  "highlights": [
+    {
+      "title": "TCP SYN_RECV 경쟁 시 잘못된 RST",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "네트워크 스택 개발자·고동시 TCP 서버 운영자",
+      "verifyLink": "https://lists.openwall.net/netdev/2026/11/25/428",
+      "if": "고부하 accept·tcp_abort_on_overflow 환경이시면",
+      "do": "패치 스레드와 netdev 게시본을 읽고 머지 전 동작을 점검하세요",
+      "verify": "patchew·netdev 원문에서 수정 의도와 리뷰 상태를 확인하세요"
+    },
+    {
+      "title": "AppArmor unpack_tag_headers 반환값",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "AppArmor 정책 운영자·배포판 보안 팀·LSM 개발자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/11/27/686",
+      "if": "tags 섹션이 있는 AppArmor 프로필을 쓰시면",
+      "do": "패치 적용 여부와 프로필 로드 오류를 재현·해소하세요",
+      "verify": "openwall 스레드에서 -EPROTO 재현·통과 문구를 확인하세요"
+    },
+    {
+      "title": "linux-next next-20261202",
+      "priority": "중",
+      "impactType": "release",
+      "affectedAudience": "linux-next·서브시스템 maintainer·머지 전 회귀 테스트 담당",
+      "verifyLink": "https://www.kernel.org/releases.json",
+      "if": "머지 윈도우 전 통합 트리를 추적하시면",
+      "do": "releases 메타데이터 기준으로 스냅샷을 체크아웃·비교하세요",
+      "verify": "kernel.org releases.json에서 next-20261202 항목을 확인하세요"
+    },
+    {
+      "title": "IOMMU DMA unmap phys walk 생략",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "IOMMU/DMA API 개발자·고처리량 NIC/가상화 호스트 운영자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/02/2459",
+      "if": "coherent·비 swiotlb 장치에서 unmap이 잦으면",
+      "do": "v2 패치 논의를 따라 자신의 DMA 경로에 맞게 검토하세요",
+      "verify": "LKML 게시본과 Acked-by 스레드에서 조건을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**next-20261202 linux-next**\n\n2026-12-02자 linux-next 스냅샷 태그 next-20261202가 kernel.org releases 메타데이터에 등록됐습니다.\n\n영향: 서브시스템 통합 상태를 추적하는 개발자·머지 전 리뷰어에게 기준 브랜치가 됩니다.\n\n> \"version\": \"next-20261202\"\n\n[원문 확인](https://www.kernel.org/releases.json)\n\n**7.4-rc5 mainline (후속)**\n\n이미 소개된 7.4-rc5 기준이 유지되며, Linus는 7.4와 각 RC 규모가 크다는 설명을 이어갔습니다.\n\n영향: mainline RC 품질·회귀 테스트의 기준점입니다.\n\n> Another huge rc - 7.4 really is a big release anyway, but all the rc's have been big too.\n\n[원문 확인](https://lwn.net/Articles/1110301/)\n\n**5.10.276 longterm EOL (후속)**\n\n5.10.276이 5.10.y 마지막 릴리스이며 트리 EOL이라는 공지가 그대로 유효합니다.\n\n영향: 5.10 LTS 잔존 제품은 upstream stable 갱신 없이 신규 LTS 이전 계획이 필요합니다.\n\n> Note, this is the LAST 5.10.y kernel release.  The 5.10.y kernel tree is now\nend-of-life.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/01/756)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**tcp: fix spurious RST when SYN_RECV race is lost**\n\nJiayuan Chen 패치는 tcp_check_req()에서 request queue drop을 RST 전송보다 먼저 하여, accept 큐 포화 시 다른 CPU가 req를 가져간 경우 잘못된 RST를 보내지 않습니다.\n\n영향: 멀티 CPU에서 3WHS 마지막 ACK와 데이터가 겹칠 때 서버는 수락했는데 클라이언트는 RST로 끊길 수 있습니다. mainline/net 머지 여부는 이번 수집에서 확인하지 못했습니다.\n\n> The client gets a RST for a connection the server has accepted, and the server application can even read the data.\n\n> Drop the req first, and do not send the RST if another cpu already took it.\n\n[원문 확인](https://patchew.org/linux/20261125124653.289409-1-jiayuan.chen@linux.dev/)\n\n**apparmor: return 0 from unpack_tag_headers() on success**\n\n성공 시 1을 반환해 unpack_tags()가 성공을 오류로 처리하던 한 줄 수정으로, tags 섹션이 있는 프로필이 -EPROTO로 실패했을 수 있습니다.\n\n영향: tagged AppArmor 프로필·Ubuntu 계열 배포·LSM 검증에 직접적입니다.\n\n> unpack_tags() tests the result with \"if (error)\", so a successfully\nunpacked \"hdrs\" array is treated as a failure\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/11/27/686)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**7.3.7 stable (후속)**\n\n2026-11-30 stable 7.3.7과 Greg의 7.3 계열 전원 업그레이드 권고가 유효하며, ChangeLog에는 TCP Fast Open 리스너 NULL 역참조 등 다수 백포트가 포함됩니다.\n\n영향: 프로덕션·배포판은 7.3.y 최신으로 올려 회귀·크래시 수정을 받아야 합니다.\n\n> I'm announcing the release of the 7.3.7 kernel.\n\n> All users of the 7.3 kernel series must upgrade.\n\n[원문 확인](https://lwn.net/Articles/1110573/)\n\n**iommu/dma: Skip iova_to_phys() on unmap when unneeded**\n\ncoherent이고 swiotlb를 쓰지 않는 장치에서 iommu_dma_unmap_phys()가 불필요한 페이지 테이블 walk를 생략합니다.\n\n영향: 네트워크 TX 완료처럼 unmap이 잦은 경로에서 CPU 부담을 줄일 수 있습니다. 게시자 측 벤치 수치는 독립 재현하지 않았습니다.\n\n> This is unneeded for a coherent device that does not use a swiotlb.\nSkipping this saves a page table walk.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/02/2459)\n\n**net: pse-pd: add pse_poll_helper()**\n\nIRQ가 없거나 배선되지 않은 PoE PSE 컨트롤러를 위해 delayed work 기반 pse_poll_helper()가 추가된 것으로 보이며, net-next 머지 시점은 확인되지 않았습니다.\n\n영향: 인터럽트 없는 스위치·산업용 이더넷 보드에서 커널 PoE 스택 사용 가능성이 커집니다.\n\n> Some PSE controllers have no interrupt line, or the board does not wire\nit. These controllers can still report events if the core polls them.\n\n[원문 확인](https://lists.openwall.net/netdev/2026/11/28/128)"
+    },
+    {
+      "heading": "기타",
+      "body": "next-20261202 대비 직전 태그 diff 규모는 bot 보호로 직접 확인하지 못했습니다. TCP 패치의 Syzbot CI 상태는 검색 기준 waiting으로, 상세는 원문 확인이 필요합니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Linux kernel 7.4-rc5 announcement",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kernel-announce/20261129224547.release-7.4-rc5@kdist.linux.kernel.org/",
+      "note": "changelog"
+    },
+    {
+      "title": "LWN: Another huge rc for 7.4",
+      "url": "https://lwn.net/Articles/1110301/",
+      "note": "article"
+    },
+    {
+      "title": "LWN: 7.3.7 stable release",
+      "url": "https://lwn.net/Articles/1110573/",
+      "note": "article"
+    },
+    {
+      "title": "ChangeLog-7.3.7",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.7",
+      "note": "changelog"
+    },
+    {
+      "title": "kernel.org releases.json",
+      "url": "https://www.kernel.org/releases.json",
+      "note": "changelog"
+    },
+    {
+      "title": "Patchew: tcp spurious RST",
+      "url": "https://patchew.org/linux/20261125124653.289409-1-jiayuan.chen@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "netdev: tcp SYN_RECV race RST fix",
+      "url": "https://lists.openwall.net/netdev/2026/11/25/428",
+      "note": "thread"
+    },
+    {
+      "title": "5.10.276 EOL announcement",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/01/756",
+      "note": "changelog"
+    },
+    {
+      "title": "AppArmor unpack_tag_headers",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/27/686",
+      "note": "thread"
+    },
+    {
+      "title": "AppArmor -EPROTO test note",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/28/412",
+      "note": "thread"
+    },
+    {
+      "title": "IOMMU DMA unmap optimization v2",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/02/2459",
+      "note": "thread"
+    },
+    {
+      "title": "IOMMU patch Acked-by Robin Murphy",
+      "url": "https://lkml.iu.edu/2612.0/05870.html",
+      "note": "thread"
+    },
+    {
+      "title": "pse_poll_helper introduction",
+      "url": "https://lists.openwall.net/netdev/2026/11/28/128",
+      "note": "thread"
+    },
+    {
+      "title": "PoE poll helper board test",
+      "url": "https://lists.openwall.net/netdev/2026/11/30/550",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-02T18:01:54.519Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-newsletter-from-dossier-ko.md"
+  }
+}
