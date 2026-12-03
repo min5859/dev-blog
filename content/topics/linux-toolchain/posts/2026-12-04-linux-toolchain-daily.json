@@ -1,0 +1,156 @@
+{
+  "id": "2026-12-04-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-04 Clang·Rust 패치 — 툴체인",
+  "headline": "LLVM 경고 감사와 Rust 인프라 수정이 drm panic QR·binder·TIPC 등 다수 서브시스템에 걸쳐 제출됐습니다.",
+  "date": "2026-12-04",
+  "summary": "Ian Rogers Clang audit 시리즈가 nouveau·funeth·TIPC·PCI·미디어에서 미초기화·모듈 owner 누락을 고치고, Peder Bergan의 drm_panic QR 최적화가 drm-misc-next로 올라갔습니다. rust_binder는 초기화 실패 시 shrinker 정리 순서를 맞춥니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "Clang",
+    "Rust-for-Linux"
+  ],
+  "highlights": [
+    {
+      "title": "drm/panic QR 인코더 성능",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "Rust-for-Linux·drm/panic·KUnit 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/7b0e7343-67a6-49c6-9300-b1cc33851b83@redhat.com/",
+      "if": "패닉 화면 QR 지연이 병목이라면 drm-misc-next의 Rust 인코더 변경을 추적하세요.",
+      "do": "동일 출력·KUnit 통과 여부를 유지한 채 벤치 숫자를 원문 스레드와 대조하세요.",
+      "verify": "lore 스레드에서 drm-misc-next 푸시 확인과 인코딩 시간 인용을 직접 읽어보세요."
+    },
+    {
+      "title": "drm/nouveau Clang 경고 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ClangBuiltLinux·drm/nouveau 유지보수",
+      "verifyLink": "https://lore.kernel.org/llvm/20261203172742.470932-1-irogers@google.com/",
+      "if": "LLVM=1 allyesconfig에서 -Wswitch-enum·-Wconditional-uninitialized를 돌린다면 nouveau 패턴을 참고하세요.",
+      "do": "v2의 NVIF_CONN_TV 매핑·기본 에러 경로·GB20x primary_crc 초기화 분리를 리뷰에 반영하세요.",
+      "verify": "리뷰어 반영으로 패치가 나뉜 v2 원문을 열어 diff 범위를 확인하세요."
+    },
+    {
+      "title": "tipc_nl_peer_rm 속성 검증",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "ClangBuiltLinux·TIPC·netlink 유지보수",
+      "verifyLink": "https://lore.kernel.org/llvm/20261203165930.404266-1-irogers@google.com/",
+      "if": "TIPC netlink 제어 경로나 INIT_STACK_NONE·KCSAN 빌드를 본다면 v2 동작을 QEMU에서 재확인하세요.",
+      "do": "주소·노드 ID 속성 조합이 없거나 중복일 때 -EINVAL을 기대하도록 테스트 시나리오를 맞추세요.",
+      "verify": "일부 인용은 미검증이므로 malformed 요청 응답 코드는 lore 원문을 먼저 확인하세요."
+    },
+    {
+      "title": "rust_binder shrinker 정리",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "Rust-for-Linux·rust_binder·Android binder 유지보수",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261203134353.528455-1-poilandgginchi@gmail.com/",
+      "if": "binderfs 초기화 실패 경로나 Rust shrinker 등록 순서를 다룬다면 v5를 따라가세요.",
+      "do": "init_rust_binderfs() 실패 시 unregister_shrinker 호출 순서와 unsafe 전제조건 문서를 검토하세요.",
+      "verify": "초기화 실패 시 shrinker·list_lru가 남는다는 원문 인용과 v5 설명을 대조하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/nouveau: Three fixes from Clang warning audit**\n\nIan Rogers v2(3패치)가 x86_64 allyesconfig Clang 빌드(-Wswitch-enum, -Wconditional-uninitialized)에서 찾은 nouveau 커넥터 switch·기본 에러 경로·GB20x primary_crc 미초기화를 수정합니다.\n\n영향: Clang warning audit가 실제 기능·정리 버그를 드러내는 사례로, LLVM=1 allyesconfig를 돌리는 toolchain·nouveau 유지보수자는 동일 경고 클래스를 재현·리뷰할 때 이 패턴을 참고할 수 있습니다.\n\n> Three fixes in drm/nouveau found while auditing Clang warnings (-Wswitch-enum and -Wconditional-uninitialized) on an x86_64 allyesconfig build\n\n[원문 확인](https://lore.kernel.org/llvm/20261203172742.470932-1-irogers@google.com/)\n\n**tipc: validate peer address attributes in tipc_nl_peer_rm()**\n\nv2는 tipc_nl_peer_rm()에서 TIPC_NLA_NET_ADDR와 TIPC_NLA_NET_NODEID가 모두 없거나 둘 다 있으면 -EINVAL을 반환해 미초기화 stack addr 사용과 속성 덮어쓰기를 막습니다.\n\n영향: Clang -Wconditional-uninitialized이 netlink 제어 경로의 미정의 스택 사용을 드러냈으며, INIT_STACK_NONE·KCSAN 환경에서 toolchain 경고가 보안·ABI 검증으로 이어질 수 있습니다. malformed 요청 시 반환 코드 변경은 lore 원문 확인이 필요합니다.\n\n> 'addr' stays uninitialized on the stack and is passed to in_own_node() and tipc_node_find().\n\n[원문 확인](https://lore.kernel.org/llvm/20261203165930.404266-1-irogers@google.com/)\n\n**rust_binder: unregister shrinker if binderfs initialization fails**\n\nv5는 init_rust_binderfs() 실패 시 등록된 Binder shrinker와 list_lru를 정리하기 전 unregister_shrinker()를 호출하고, unsafe unregister() 전제조건을 문서화합니다.\n\n영향: Rust 드라이버 초기화 순서 오류가 reclaim 콜백과 LRU 누수를 남기는 경로를 고쳐 Rust-for-Linux 안전 계약·에러 경로 패턴 추적에 직접 해당합니다.\n\n> If init_rust_binderfs() fails, the driver returns an error but leaves the shrinker registered and its list_lru allocated.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261203134353.528455-1-poilandgginchi@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/panic: Speed up QR code encoding**\n\nPeder Bergan 3패치가 drm_panic_helper Rust QR 인코더의 정렬·마스크·Reed-Solomon 경로를 최적화했고, Jocelyn Falempe가 시리즈를 drm-misc-next에 푸시했다고 확인했습니다.\n\n영향: LLVM/Rust-for-Linux 트리에서 panic QR 인코딩 병목이 줄면 패닉 화면 지연이 줄어들며, 동일 출력 검증·KUnit 통과를 유지한 채 Rust 인프라 성능 개선 사례로 toolchain·drm/panic 추적자에게 참고 가치가 있습니다. mainline·stable 백포트와 end-to-end 지연 변화는 확인이 필요합니다.\n\n> median version-40 encoding time fell from 1.778 ms to 0.277 ms with a 2,900-byte raw payload\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/7b0e7343-67a6-49c6-9300-b1cc33851b83@redhat.com/)\n\n**eth: funeth: Include FEC stats in fun_free_stats_area() DMA free size**\n\nv2 패치는 fun_init_stats_area()와 fun_free_stats_area()가 공유하는 FUN_PORT_NSTATS 매크로로 FEC 통계 카운터를 포함한 632바이트 할당·해제 크기를 맞춥니다.\n\n영향: Clang -Wenum-enum-conversion이 alloc/free 불일치를 잡아 CONFIG_DMA_API_DEBUG teardown 경고를 예방하며, allyesconfig LLVM 빌드로 드라이버 수명 주기 버그를 찾는 workflow를 보여줍니다. 실제 funeth 하드웨어 teardown 검증 여부는 확인이 필요합니다.\n\n> fun_free_stats_area() omits PORT_MAC_FEC_STATS_MAX and passes 616 bytes to dma_free_coherent(), triggering a CONFIG_DMA_API_DEBUG size-mismatch warning\n\n[원문 확인](https://lore.kernel.org/llvm/20261203170126.408134-1-irogers@google.com/)\n\n**PCI: endpoint: Set .owner = THIS_MODULE in struct pci_epc_ops**\n\nIan Rogers 2패치 시리즈가 pci_epc_get()/pci_epc_put()가 참조하는 pci_epc_ops.owner를 Cadence EP(modular) 포함 네 컨트롤러에서 THIS_MODULE로 채웁니다.\n\n영향: Clang require_explicit_initialization이 모듈 pin 누락을 잡아 LLVM 빌드·PCI endpoint 모듈화 정책을 함께 추적하는 toolchain 독자에게 실질적 수정입니다.\n\n> pci_epc_get() / pci_epc_put() reference count epc->ops->owner, while none of the four struct pci_epc_ops definitions ... initialize .owner\n\n[원문 확인](https://lore.kernel.org/llvm/20261203171642.440891-1-irogers@google.com/)\n\n**media: Set missing .owner = THIS_MODULE in V4L2 and D-PHY ops**\n\n5패치 시리즈가 모듈로 빌드되는 다섯 미디어 드라이버의 v4l2_file_operations·phy_ops에 .owner = THIS_MODULE을 추가합니다.\n\n영향: NULL module owner는 chrdev_open()/phy_get() refcount 경로에서 모듈 unload 위험을 키우며, Clang 초기화 강제와 -DMODULE LLVM 빌드가 V4L2 모듈 생태계 하드닝을 어떻게 노출하는지 보여줍니다.\n\n> Five modular media drivers omit .owner = THIS_MODULE ... leaving the module owner NULL for chrdev_open() or phy_get() reference counting.\n\n[원문 확인](https://lore.kernel.org/llvm/20261203171549.438355-1-irogers@google.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/panic QR encoding optimization",
+      "url": "https://lore.kernel.org/rust-for-linux/7b0e7343-67a6-49c6-9300-b1cc33851b83@redhat.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/panic pushed to drm-misc-next",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/7b0e7343-67a6-49c6-9300-b1cc33851b83@redhat.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "drm/nouveau Clang warning audit fixes",
+      "url": "https://lore.kernel.org/llvm/20261203172742.470932-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "nouveau v2 patch split",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261203172742.470932-1-irogers@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "funeth FEC stats DMA size fix",
+      "url": "https://lore.kernel.org/llvm/20261203170126.408134-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "funeth compile-test only",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261203170126.408134-1-irogers@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "tipc_nl_peer_rm attribute validation",
+      "url": "https://lore.kernel.org/llvm/20261203165930.404266-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "tipc QEMU malformed request behavior",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261203165930.404266-1-irogers@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder shrinker on init failure",
+      "url": "https://lore.kernel.org/rust-for-linux/20261203134353.528455-1-poilandgginchi@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder v5 unsafe unregister docs",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261203134353.528455-1-poilandgginchi@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "PCI epc_ops THIS_MODULE",
+      "url": "https://lore.kernel.org/llvm/20261203171642.440891-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "PCI epc Clang require_explicit_initialization",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261203171642.440891-1-irogers@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "media V4L2 D-PHY owner",
+      "url": "https://lore.kernel.org/llvm/20261203171549.438355-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "media modular LLVM build test",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261203171549.438355-1-irogers@google.com/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-03T18:20:18.738Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
