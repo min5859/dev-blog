@@ -1,0 +1,145 @@
+{
+  "id": "2026-12-05-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-05 데드라인 donor·perf — Perf·RT",
+  "headline": "SCHED_DEADLINE rt_mutex boost donor UAF 수정 v14, perf enabled time 상태 정리 v6, isol CPU IBPB 완화가 메일리스트에서 동시에 논의됐습니다.",
+  "date": "2026-12-05",
+  "summary": "PREEMPT_RT·데드라인 조합의 donor 수명 버그와 perf stat 왜곡 수정이 리뷰 중이며, x86 BPF JIT IBPB가 고립 CPU 레이턴시와 맞닿아 있습니다. bpftool 심볼 정렬 회귀와 AF_XDP chunk 반환·MADV_COLLAPSE exit 지연 완화도 추적할 만합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "perf",
+    "PREEMPT_RT"
+  ],
+  "highlights": [
+    {
+      "title": "sched/deadline: boosted 태스크의 donor task_struct 참조 보유",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "SCHED_DEADLINE·rt_mutex PI·PREEMPT_RT 스케줄러 담당",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/03/2089",
+      "if": "PREEMPT_RT에서 SCHED_DEADLINE과 FUTEX_LOCK_PI 타임아웃으로 boost 체인이 생기는 워크로드를 다룬다면",
+      "do": "v14 01/39의 dl_set_donor()/dl_clear_donor() 시리즈와 Peter Zijlstra의 WARN·lockdep 스레드를 머지 전에 검토하세요",
+      "verify": "UAF 시나리오 설명과 WARN 트리거 가능성 질문이 각각 해당 Lore 링크와 일치하는지 확인하세요"
+    },
+    {
+      "title": "perf/core: PERF_EVENT_STATE_ON으로 filtered event enabled time 수정",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "perf/core·하이브리드 PMU·BPF perf 카운터 사용자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/04/726",
+      "if": "task·CPU 필터가 섞인 하이브리드 PMU에서 perf stat 비율 스케일링에 의존한다면",
+      "do": "Ian Rogers v6의 상태 분리와 Sashiko가 지적한 tick O(N) 스캔·로테이션 userpage 이중 갱신을 v6 머지 전에 벤치로 따져 보세요",
+      "verify": "filtered-out 이벤트가 enabled time을 쌓지 않는다는 인용과 Sashiko Medium 지적 URL을 대조하세요"
+    },
+    {
+      "title": "bpf, x86: JIT IBPB를 BPF 실행 CPU로만 제한",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "x86 Spectre/BPF JIT 완화·isolcpus/NOHZ_FULL·PREEMPT_RT 운영자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/sashiko-outbox-249954@kernel.org/",
+      "if": "isolcpus·NOHZ_FULL 호스트에서 seccomp 등 백그라운드 cBPF와 p99 레이턴시 예산을 같이 본다면",
+      "do": "on_each_cpu_cond()와 bpf_prog_ran 시리즈와 Valentin Schneider의 PREEMPT_RT 관련 코멘트를 함께 읽고, Sashiko가 짚은 CONFIG_BPF_JIT=n·async trampoline 갭은 확인 필요로 남겨 두세요",
+      "verify": "패치 2/2 인용과 리뷰 스레드 URL이 dossier evidence와 일치하는지 확인하세요"
+    },
+    {
+      "title": "bpftool: kernel_syms_cmp() 주소 비교 회귀 수정",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "bpftool·BPF 덤프/분석 도구 사용자",
+      "verifyLink": "https://ci.syzbot.org/series/a8c92b87-4def-4212-929c-ddbfe360db90/all_patches",
+      "if": "대형 주소 공간에서 xlated BPF 덤프·kernel_syms_search()에 의존한다면",
+      "do": "2GiB 이상 간격 kallsyms에서 qsort/bsearch가 깨지는 수정 패치가 bpf 트리에 들어가는지 syzbot 시리즈 상태를 따라가세요",
+      "verify": "직접 비교 수정 인용과 Fixes 7105e828c087 언급이 패치 시리즈 원문과 같은지 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**sched/deadline: Hold a reference on the deadline donor of a boosted task**\n\nMathieu Desnoyers v14 01/39는 SCHED_DEADLINE rt_mutex boost 체인에서 donor task_struct 참조를 dl_set_donor()/dl_clear_donor()로 유지·이동해, donor가 exit한 뒤 boosted 태스크가 freed pi_se를 읽는 UAF를 막습니다. Peter Zijlstra는 8회 재시도 후 WARN_ON_ONCE로 떨어지는 경로가 pthread_cancel 등 고빈도 취소로 유발 가능한지 질문했습니다.\n\n영향: PREEMPT_RT·SCHED_DEADLINE 조합에서 FUTEX_LOCK_PI 타임아웃만으로 boost 체인이 생길 수 있어 donor 수명 버그는 조용한 메모리 손상으로 이어집니다. put_task_struct()가 rq lock 아래서 도는 lockdep 이슈(Sashiko)까지 시리즈 측 응답·WARN 완화 여부는 확인 필요합니다.\n\n> P would run on parameters read from freed memory, until M's walk reaches it.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/03/2089)\n\n**bpftool: Fix address comparison in kernel_syms_cmp()**\n\nArsalan Yavari 패치는 kernel_syms_cmp()가 부호 있는 뺄셈으로 주소 차를 int에 넣어 2GiB 이상 떨어진 kallsyms 엔트리에서 qsort/bsearch 순서가 깨지는 문제를, cmp_addr_cookie()와 동일한 직접 비교로 고칩니다.\n\n영향: xlated BPF 덤프·심볼 상관에서 kernel_syms_search()가 빗나가면 프로파일링·디버깅 출력이 조용히 틀어집니다. bpf 트리 리뷰·머지 일정과 syzbot CI verdict(waiting)는 확인 필요입니다.\n\n> the comparator can return the wrong sign or 0 for distinct addresses.\n\n[원문 확인](https://ci.syzbot.org/series/a8c92b87-4def-4212-929c-ddbfe360db90/all_patches)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**perf/core: Add PERF_EVENT_STATE_ON to fix filtered event enabled time**\n\nIan Rogers v6는 필터로 sched_in에서 빠진 이벤트를 PERF_EVENT_STATE_ON으로 두어 total_time_enabled가 쌓이지 않게 하고, PMU에 못 올라간 flexible 그룹만 INACTIVE로 flexible_active 꼬리에 둡니다. Sashiko는 flexible_active에 INACTIVE를 붙이면 perf_adjust_freq_unthr_context()가 매 tick O(N) 스캔·로테이션 시 이중 userpage 갱신이 날 수 있다고 경고했고, Peter Zijlstra는 틀리면 무시하라는 짧은 의견을 냈습니다.\n\n영향: 하이브리드 PMU·task+CPU 필터에서 perf stat이 enabled/running 비율로 스케일링하므로 잘못된 enabled time은 수십~백 배 왜곡으로 이어집니다. Ian이 break-on-first-inactive를 v7에 넣을지는 확인 필요합니다.\n\n> filtered-out events stay in PERF_EVENT_STATE_ON and accrue neither enabled nor running time.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/04/726)\n\n**bpf, x86: Restrict BPF JIT IBPB flush to CPUs that ran BPF**\n\nViktor Malik 2패치 시리즈는 bpf_prog_ran per-CPU 플래그로 x86 bpf_arch_ibpb()를 on_each_cpu_cond()로 바꿔 JIT 메모리 재사용 시 IBPB/IPI를 실제로 BPF를 실행한 CPU에만 보냅니다. Valentin Schneider는 isolcpus/NOHZ_FULL에서 기존 전역 on_each_cpu() 완화가 PREEMPT_RT 관점에서 거대 preempt_disable·우선순위 역전에 가깝다고 경고했고, Dave Hansen는 엠바고 이후 공개에서 다듬자는 입장을 밝혔습니다.\n\n영향: 고립 CPU에서 백그라운드 cBPF만으로도 IBPB·IPI 스파이크가 나면 p99 레이턴시 예산을 깨뜨릴 수 있습니다. 일부 동기·리뷰 인용은 원문 검증 상태가 dossier상 불완전하므로 판단 전 Lore를 직접 읽으세요.\n\n> bpf_arch_ibpb() to use on_each_cpu_cond() with the per-CPU bpf_prog_ran flag\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/sashiko-outbox-249954@kernel.org/)\n\n**xsk: Deliver packets and return chunks explicitly**\n\nBjörn Töpel net-next v2 06/15는 멀티버퍼 chunk에서 RX 디스크립터로 chunk를 돌려줄 수 없는 한계를 보완해, XDP-only redirect 버퍼를 수신 소켓 RX 링으로 넘기고 XDP_RX_CHUNK_RETURNED로 명시적 chunk 반환을 합니다. NAPI에서 lock 없이 put·RX ring 쓰기를 마무리합니다.\n\n영향: AF_XDP 고처리량 경로에서 redirect·chunk 수명이 명확해지면 오버로드 시 조기 drop과 page pool 핀 문제를 줄입니다. net-next v2 시리즈 머지 일정은 확인 필요입니다.\n\n> Once a chunk holds several buffers, an RX descriptor can no longer give its chunk back.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/04/2364)\n\n**mm/khugepaged: stop MADV_COLLAPSE on a fatal signal**\n\nDavid Hildenbrand v2 13/31은 MADV_COLLAPSE 루프마다 fatal_signal_pending()을 검사해, 치명 시그널 후에도 PMD collapse가 계속되어 프로세스 exit이 지연되는 동작을 중단합니다. Meta 테스트에서 16TB sparse 매핑 exit이 4.5s에서 86µs로 단축됐습니다.\n\n영향: 대형 VMA에서 exit 지연은 RT 워크로드 테일 레이턴시와 cgroup teardown 시간을 키웁니다. 작성자는 stable Cc 불필요·긴급도 낮음으로 표시했으며 stable 백포트 여부는 확인 필요입니다.\n\n> before: 4.5 seconds to exit after: 86 microseconds\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/02/655)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "sched/deadline donor UAF 및 dl_set_donor() 수정",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/03/2089",
+      "note": "thread"
+    },
+    {
+      "title": "DL_DONOR_TRIES WARN 경로 질의",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/2534",
+      "note": "thread"
+    },
+    {
+      "title": "perf/core PERF_EVENT_STATE_ON v6",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/726",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko perf/core O(N) tick 스캔 리뷰",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/sashiko-outbox-249279@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Peter Zijlstra Sashiko 지적에 대한 반응",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261204171435.GX2668804@noisy.programming.kicks-ass.net/",
+      "note": "thread"
+    },
+    {
+      "title": "bpftool kernel_syms_cmp() 수정 시리즈",
+      "url": "https://ci.syzbot.org/series/a8c92b87-4def-4212-929c-ddbfe360db90/all_patches",
+      "note": "thread"
+    },
+    {
+      "title": "xsk explicit chunk return net-next v2",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/2364",
+      "note": "thread"
+    },
+    {
+      "title": "MADV_COLLAPSE fatal signal 패치",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/1753",
+      "note": "thread"
+    },
+    {
+      "title": "16TB sparse exit 시간 개선 보고",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/02/655",
+      "note": "thread"
+    },
+    {
+      "title": "BPF JIT IBPB isol CPU 레이턴시 동기",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/xhsmhse0dm6n9.mognet@vschneid-thinkpadt14sgen2i.remote.csb/",
+      "note": "thread"
+    },
+    {
+      "title": "Valentin Schneider NOHZ_FULL·PREEMPT_RT 코멘트",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/xhsmhpkvhlz1b.mognet@vschneid-thinkpadt14sgen2i.remote.csb/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf_prog_ran·on_each_cpu_cond IBPB 패치",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/sashiko-outbox-249954@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-04T18:22:58.222Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

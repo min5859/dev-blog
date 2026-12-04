@@ -1,0 +1,131 @@
+{
+  "id": "2026-12-05-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-05 RISC-V·Rust GPU — 리눅스 툴체인",
+  "headline": "RISC-V 선점 가능 per-CPU fast path v12, Rust VFIO nova vGPU v5, SharedGpuMm 리뷰 충돌, rbrd v3, kconfig pytest B006 수정이 동시에 올라왔습니다.",
+  "date": "2026-12-05",
+  "summary": "아키텍처 쪽은 RISC-V this_cpu가 recoverable GPR critical section으로 선점 가능해졌고, Rust toolchain 렌즈는 VFIO·nova MM·블록 rbrd와 kconfig 테스트 하위가 각각 리뷰 스레드를 열었습니다. 머지 순서와 의존 시리즈는 dossier openQuestions 기준으로 아직 확인이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "RISC-V",
+    "Rust-for-Linux"
+  ],
+  "highlights": [
+    {
+      "title": "riscv: optimize percpu access v12",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "RISC-V 아키텍처·linux-mm vmstat·BPF on RISC-V 유지보수",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-riscv/20261204085859.42277-10-cuiyunhui@bytedance.com/T/",
+      "if": "generic this_cpu RMW와 vmstat·percpu_counter·eBPF 스택 경로를 RISC-V에서 추적 중이라면",
+      "do": "선점 가능 fast path와 CPU 마이그레이션 복구 프로토콜이 해당 경로에 미치는 영향을 함께 검토하세요.",
+      "verify": "v12 커버와 next-20261203 기준 재게시 스레드에서 AMO·Zabha·LR/SC 선택과 Sashiko v11 피드백 반영 목록을 확인하세요."
+    },
+    {
+      "title": "vfio/nova-vgpu: NVIDIA VFIO variant driver v5",
+      "priority": "상",
+      "impactType": "project",
+      "affectedAudience": "Rust-for-Linux·VFIO PCI·NVIDIA nova-core/vGPU 개발자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/04/2076",
+      "if": "Rust VFIO PCI variant와 Nova vGPU bring-up을 toolchain 관점에서 맞춰 보고 있다면",
+      "do": "분리된 시리즈 의존 관계(v6 vGPU manager·v5 Rust VFIO PCI)와 통합 브랜치를 기준으로 리뷰 우선순위를 잡으세요.",
+      "verify": "v5 커버의 reset_prepare·IOEVENTFD 거부 변경과 통합 브랜치 안내 문구를 원문에서 확인하세요."
+    },
+    {
+      "title": "gpu: nova-core: SharedGpuMm v6 리뷰",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "Rust-for-Linux·nova-core MM·dma-fence 규칙 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/all/DNC4WB7EUNA0.NHDQS5U5LL9N@kernel.org/raw",
+      "if": "Mutex로 GpuMm를 직렬화하는 SharedGpuMm 패턴을 nova-core MM에 도입하려는 경우",
+      "do": "dma-fence signalling 경로와 충돌하지 않도록 drm-rust-next의 세분화 잠금 설계를 기준으로 리뷰하세요.",
+      "verify": "Danilo Krummrich 답장에서 DMA fence rules 위반 가능성과 drm-rust-next rebase 시 래퍼 불필요 여부를 확인하세요."
+    },
+    {
+      "title": "rust: block: rbrd RAM backed driver v3",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "Rust-for-Linux 블록 서브시스템·linux-block 리뷰어",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-block/20261204114147.243508-1-vitaly.wool@konsulko.se/T/",
+      "if": "Rust 블록 스택에서 brd 대체·Guarded page·데이터 무결성 비용을 비교 중이라면",
+      "do": "bit spinlock으로 read/write 동시 페이지 접근을 막는 설계와 brd 대비 벤치 수치를 패치 설명과 대조하세요.",
+      "verify": "v3 커버의 rbrd 구조·벤치 표와 Andreas Hindborg의 패치 수신 현황(0/3·1/3) 답장을 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**riscv: optimize percpu access**\n\nYunhui Cui v12(10패치)가 thread_info에 per-CPU 오프셋을 캐시하고 recoverable GPR critical section으로 선점 가능한 this_cpu 연산을 구현하며, v11 Sashiko 리뷰 반영 후 next-20261203 기준으로 재게시했습니다.\n\n영향: RISC-V generic this_cpu RMW의 로컬 IRQ 의존 경로를 대체하는 fast path와 예외 복귀 시 CPU 마이그레이션 복구가 vmstat·percpu_counter·eBPF 스택 경로에 연쇄될 수 있습니다.\n\n> Cache the per-CPU offset in thread_info and implement preemptible this_cpu operations using recoverable GPR critical sections.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-riscv/20261204085859.42277-10-cuiyunhui@bytedance.com/T/)\n\nnext-20261203 이후 linux-arch·linux-riscv 머지 시점과 SBI SSE 등 NMI-like 경로의 entry-state 프로토콜 참여 일정은 확인이 필요합니다.\n\n**vfio/nova-vgpu: add the NVIDIA VFIO variant driver**\n\nSimon Song v5(2패치)는 Rust VFIO PCI 추상화와 분리되어 nova-core typed SR-IOV PF API와 Rust VFIO variant 드라이버를 담으며, v4 리뷰 반영 후 v6 vGPU manager·v5 Rust VFIO PCI에 의존합니다.\n\n영향: VFIO PCI variant·GPU crate 연동은 Rust-for-Linux 바인딩·수명·userspace 노출 패턴의 참고 구현이 되므로 QEMU/KVM bring-up 브랜치와 시리즈 의존을 함께 봐야 합니다.\n\n> Refuse VFIO_DEVICE_IOEVENTFD for a vGPU, since the VFIO PCI core would write to the BAR without the BAR1 limit.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/04/2076)\n\n통합 브랜치: [원문 확인](https://lore-kernel.gnuweeb.org/linux-mm/20261204144900.286240-1-xinmengs@nvidia.com/)\n\nRust VFIO PCI v5·vGPU manager v6 리뷰/머지 순서와 fwctl vGPU type 할당 도구 경로는 확인이 필요합니다.\n\n**gpu: nova-core: mm: add SharedGpuMm**\n\nAlok Kumar v6의 SharedGpuMm(Mutex로 GpuMm 직렬화) 제안에 Danilo Krummrich가 2026-12-04 전역 Mutex가 DMA fence signalling과 충돌할 수 있고 drm-rust-next 세분화 잠금으로 래퍼가 불필요하다고 답했습니다.\n\n영향: Rust GPU 드라이버 잠금 배치는 dma-fence 계약과 직결되므로 공유 Mutex 래퍼보다 Pramin/TLB 단위 잠금 설계를 기준으로 리뷰해야 합니다.\n\n> Rebasing on latest drm-rust-next, this shouldn't be needed anymore, as I added more granular locking to the inner fields of GpuMm.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/DNC4WB7EUNA0.NHDQS5U5LL9N@kernel.org/raw)\n\nv7에서 SharedGpuMm 제거·대체 여부와 dma-fence signalling section Rust API(JobQueue 시리즈) 정렬은 확인이 필요합니다.\n\n**rust: block: add rbrd, a RAM backed block driver**\n\nVitaly Wool v3(3패치)는 Guarded page·GenDiskBuilder discard_granularity·configfs rbrd를 제안하며 brd 대비 read/write 동시 페이지 접근을 bit spinlock으로 막고 벤치에서 brd 대비 약 98–103% 성능을 보고합니다; Andreas Hindborg는 v3에서 0/3·1/3만 수신했다고 답했습니다.\n\n영향: 블록 레이어 Rust 추상화와 brd 동작 차이는 lock-free lookup 대비 데이터 무결성 보장 비용을 평가하는 실측 사례입니다.\n\n> Unlike brd, rbrd never lets a read and a write copy the same page at the same time: each copy holds the page's bit spinlock.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-block/20261204114147.243508-1-vitaly.wool@konsulko.se/T/)\n\n누락된 v3 패치 2/3·3/3 재전송과 upstream rnull/brd·configfs 네이밍 정책은 확인이 필요합니다.\n\n**kconfig: tests: avoid mutating extra_env dicts in Conf**\n\nPavee Zheng v2는 scripts/kconfig/tests/conftest.py에서 mutable default extra_env={} 제자리 변경을 extra_env=None과 로컬 env 복사로 바꿔 Ruff B006를 해소하고 make testconfig 35 passed로 검증했다고 합니다.\n\n영향: kbuild CI·kconfig pytest 경로에서 공유 dict 변이는 KCONFIG_ALLCONFIG 누수나 caller-owned dict 오염으로 flaky test를 유발할 수 있습니다.\n\n> In _run_conf(), merge extra_env into the local env dictionary and set env['srctree'] there instead of mutating extra_env.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/04/1283)\n\nkbuild-for-next 머지 시점과 Fixes 태그 제거 후 추가 리뷰 코멘트 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다. (dropped: rnull hole-read 수정은 downstream 대상으로 Jens Axboe가 upstream 리스트 게시를 반대해 toolchain 일일 범위에서 제외됨.)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "riscv percpu access v12 커버",
+      "url": "https://lore-kernel.gnuweeb.org/linux-riscv/20261204085859.42277-10-cuiyunhui@bytedance.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv percpu v11 Sashiko 피드백 반영",
+      "url": "https://lore-kernel.gnuweeb.org/linux-riscv/20261203135328.32990-1-cuiyunhui@bytedance.com/",
+      "note": "thread"
+    },
+    {
+      "title": "vfio/nova-vgpu v5",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/2076",
+      "note": "thread"
+    },
+    {
+      "title": "Nova 통합 브랜치 안내",
+      "url": "https://lore-kernel.gnuweeb.org/linux-mm/20261204144900.286240-1-xinmengs@nvidia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "SharedGpuMm Danilo Krummrich 리뷰",
+      "url": "https://lore-kernel.gnuweeb.org/all/DNC4WB7EUNA0.NHDQS5U5LL9N@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "rust rbrd v3",
+      "url": "https://lore-kernel.gnuweeb.org/linux-block/20261204114147.243508-1-vitaly.wool@konsulko.se/T/",
+      "note": "thread"
+    },
+    {
+      "title": "rbrd v3 패치 수신 현황",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/1964",
+      "note": "thread"
+    },
+    {
+      "title": "kconfig conftest extra_env v2",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/1283",
+      "note": "thread"
+    },
+    {
+      "title": "kconfig testconfig 35 passed",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261204-patch-kconfig-tests-extra-env-v2-1-fe3787d1b040@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-04T18:17:35.991Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

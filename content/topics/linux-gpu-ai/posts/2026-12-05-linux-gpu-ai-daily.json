@@ -1,0 +1,141 @@
+{
+  "id": "2026-12-05-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-05 rocket·msm 회귀 — GPU·AI 렌즈",
+  "headline": "accel/rocket BO·IOMMU 수정, msm 공유 VM 해제 지연, ili9881c 0 lane 리스크, udmabuf PMD 매핑이 이번 dossier의 핵심입니다.",
+  "date": "2026-12-05",
+  "summary": "Sidong Yang의 rocket v2가 대용량 BO IOMMU 누수와 DMA 소유권 위반을 고치고, Vladimir Bely의 msm v3가 dma-buf 공유 시 조기 VMA 해제 회귀를 겨냥합니다. nova-core SharedGpuMm는 drm-rust-next 세분화 잠금으로 재평가 중입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "GPU",
+    "drm",
+    "NPU"
+  ],
+  "highlights": [
+    {
+      "title": "accel/rocket: BO 생성·prep_bo 수정",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "drivers/accel/rocket·Rockchip NPU·DRM GEM/IOMMU 유지보수",
+      "verifyLink": "https://patchew.org/linux/20261204174009.274509-1-sidong.yang@furiosa.ai/",
+      "if": "RK3588 ROCK 5B+ 등에서 2 GiB 이상 BO·read fence 경로를 다룬다면",
+      "do": "v2의 ssize_t IOMMU 매핑·prep_bo 펜스 대기 실패 시 CPU sync 생략·DMA_RESV_USAGE_READ 대기를 검토하고 stable 후보 여부를 추적하세요",
+      "verify": "Patchew 커버와 OpenWall 스레드에서 제로 사이즈 패치 제거·Cc stable 변경을 원문으로 확인하세요"
+    },
+    {
+      "title": "drm/msm/gem: 공유 GPU VM 해제 지연",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/msm·Adreno a2xx–a5xx·dma-buf 공유 버퍼 유지보수",
+      "verifyLink": "https://patchew.org/linux/20261129090012.183245-1-vlwwwwww@gmail.com/",
+      "if": "MSM8916 등에서 dma-buf 공유 후 한 프로세스만 핸들을 닫는 시나리오를 본다면",
+      "do": "vma_ref가 0일 때만 msm_gem_vma_put()에서 해제하는 v3와 펜스·TOCTOU 재검사를 따라가고 stable 백포트 논의를 확인하세요",
+      "verify": "Fixes 111fdd2198e6 및 Cc stable 표기를 메일 스레드에서 확인하세요"
+    },
+    {
+      "title": "drm/panel ili9881c: 2-lane 설정과 0 lane 프로브",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/panel·MIPI DSI 호스트·ili9881c DT 통합 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-250316@kernel.org/raw",
+      "if": "descriptor에 lanes가 없거나 DT가 잘못된 ili9881c bring-up을 한다면",
+      "do": "remote endpoint에서 lane을 읽는 v3와 Sashiko High가 지적한 0 lane mipi_dsi_attach() 경로·vc4 divide-by-zero 가능성을 함께 검토하세요",
+      "verify": "오류 반환(-EINVAL) 수정 여부는 아직 스레드 후속에 달려 있으니 lore 원문을 확인하세요"
+    },
+    {
+      "title": "udmabuf: huge page PMD 매핑",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "udmabuf·virtio-gpu·dma-buf mmap·mm huge PFNmap 담당",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/01/2796",
+      "if": "QEMU·crosvm 게스트 huge memfd를 호스트 udmabuf mmap으로 다룬다면",
+      "do": "huge_fault() PMD 경로와 선행 Lorenzo mm PFN fault 레이스 수정 시리즈 의존·linux-next 포함 여부를 merge 전에 확인하세요",
+      "verify": "4 GiB 벤치마크 인용과 kernelthread 의존 설명은 링크된 스레드·글에서 직접 대조하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**accel/rocket: Fix BO creation and prep_bo handling**\n\nSidong Yang v2(3패치)가 rocket_gem.c에서 iommu_map_sgtable() ssize_t 처리·부분 언맵, prep_bo 펜스 대기 실패 시 CPU cache sync 생략, DMA_RESV_USAGE_READ 대기로 BO 생성·동기화 버그를 고칩니다(제로 사이즈 패치는 v2에서 제거).\n\n영향: ≥2 GiB BO에서 IOMMU 매핑 누수·잘못된 CPU sync·read fence 미대기는 RK3588 ROCK 5B+ 등 rocket NPU 경로에서 데이터 손상·IOVA 고갈을 일으킬 수 있습니다.\n\n> Store iommu_map_sgtable() return values in ssize_t (avoiding int truncation and leaked IOMMU mappings on >= 2 GiB allocations)\n\n[원문 확인](https://patchew.org/linux/20261204174009.274509-1-sidong.yang@furiosa.ai/)\n\n**drm/msm/gem: defer shared GPU VM teardown until last VMA user**\n\nVladimir Bely v3가 a2xx–a5xx 공유 priv->gpu->vm에서 핸들 close 시 VMA를 당겨 없애지 않고 vma_ref가 0일 때 msm_gem_vma_put()에서 해제하며, 펜스·vma_ref TOCTOU를 잠금 하 재검사합니다.\n\n영향: drm_gpuvm 전환(111fdd2198e6) 이후 dma-buf 공유 시 한 프로세스가 핸들만 닫아도 GPU VMA가 사라지면 MSM8916 등에서 IOMMU fault와 화면 깨짐이 지속됩니다.\n\n> On Adreno 306 (MSM8916), this triggers continuous GPU IOMMU faults and display corruption.\n\n[원문 확인](https://patchew.org/linux/20261129090012.183245-1-vlwwwwww@gmail.com/)\n\n**drm/panel: ilitek-ili9881c: Add support for two-lane configuration**\n\nKory Maincent v3 2/3가 패널 descriptor에 lanes가 없을 때 remote DSI endpoint에서 2/4 lane을 읽지만, lanes 미설정·잘못된 DT 시 probe가 0 lane으로 mipi_dsi_attach()에 진행할 수 있다는 Sashiko High 리뷰가 올라왔습니다.\n\n영향: dsi->lanes==0은 vc4 등 호스트에서 0으로 나누기·OOB 인덱싱으로 프로브 시 oops를 유발할 수 있습니다.\n\n> vc4_dsi_host_attach() divides by dsi->lanes directly, causing a divide-by-zero oops during attach\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-250316@kernel.org/raw)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**gpu: nova-core: mm: add SharedGpuMm**\n\nnova-core v6 14/34가 Mutex로 감싼 SharedGpuMm를 도입해 BAR 매핑 등에서 GpuMm 공유 접근을 직렬화하려 했으나, Danilo Krummrich가 dma-rust-next 리베이스 후 내부 필드 세분화 잠금으로 이 래퍼가 불필요해질 수 있음을 확인했습니다.\n\n영향: 전역 GpuMm 잠금은 PRAMIN·TLB 펜스 시그널 경로와 충돌해 DMA fence 규칙 위반·데드락 위험이 있어, nova-core·Rust GPU MM 설계를 추적하는 엔지니어는 세분화 잠금 방향과 v6 시리즈 재구성 여부를 봐야 합니다.\n\n> Rebasing on latest drm-rust-next, this shouldn't be needed anymore, as I added more granular locking to the inner fields of GpuMm.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/DNC4WB7EUNA0.NHDQS5U5LL9N@kernel.org/raw)\n\n**udmabuf: map huge page backed ranges with PMDs**\n\nQiliang Yuan v3 2/3가 udmabuf에 huge_fault()를 추가해 정렬·연속 PFN 구간을 PMD로 매핑하고, virtio-gpu/uvmabuf mmap CPU 접근 비용을 대폭 줄입니다(선행 mm PFN 매핑 레이스 수정 시리즈에 의존).\n\n영향: QEMU·crosvm 게스트 huge memfd를 호스트가 udmabuf로 mmap할 때 PTE 단위 폴트는 GiB 버퍼에서 수백 ms 걸리므로, dma-buf·virtio-gpu·mm 교차 경로를 다루는 엔지니어에게 성능·의존 패치 타이밍이 중요합니다.\n\n> Mapping and touching 4 GiB this way takes over 200 ms ... hugetlb 4G 201 (201-202) 13.8 (13.5-13.9) -93%\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/01/2796)\n\n**drm/ttm/pool: Add ttm_pool_page_order_nodma() helper**\n\nMatthew Brost Xe IOVA DMA 시리즈가 non-dma_alloc TTM pool 페이지의 page->private에 기록된 order를 노출하는 ttm_pool_page_order_nodma()를 추가하고, Natalie Vock 질문에 Xe가 pool 없이 청크 단위 tt 순회가 필요함을 설명했습니다.\n\n영향: TTM 고차 페이지는 __GFP_COMP 없이 할당되어 folio_order()가 0만 반환하므로, Xe·TTM pool·자체 DMA 매핑 드라이버는 새 export API와 TTM vs 드라이버 DMA 책임 논의를 따라가야 합니다.\n\n> cannot rely on folio_order(): TTM allocates high-order pages with alloc_pages_node() without __GFP_COMP, so they are not compound and folio_order() always returns 0.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/01/3701)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "nova-core SharedGpuMm 리베이스 논의",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/DNC4WB7EUNA0.NHDQS5U5LL9N@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "GpuMm 전역 잠금과 DMA fence",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/DN5GUG9ZOIR0.1MSRUTV4H8B67@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "accel/rocket BO v2",
+      "url": "https://patchew.org/linux/20261204174009.274509-1-sidong.yang@furiosa.ai/",
+      "note": "thread"
+    },
+    {
+      "title": "rocket prep_bo DMA 소유권",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/28/212",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm shared VM v3",
+      "url": "https://patchew.org/linux/20261129090012.183245-1-vlwwwwww@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "msm Fixes 111fdd2198e6",
+      "url": "https://lists.openwall.net/linux-kernel/2026/11/29/402",
+      "note": "thread"
+    },
+    {
+      "title": "udmabuf huge PMD v3",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/01/2796",
+      "note": "thread"
+    },
+    {
+      "title": "udmabuf mm 의존 설명",
+      "url": "https://kernelthread.org/t/20261201-feat-udmabuf-huge-pfnmap-v3-0-144cc7a48f09@linux.dev",
+      "note": "article"
+    },
+    {
+      "title": "ili9881c two-lane 리뷰",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-250316@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "ttm_pool_page_order_nodma",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/01/3701",
+      "note": "thread"
+    },
+    {
+      "title": "Xe TTM pool helper 논의",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/axL6H4s5WBi4f8NB@gsse-cloud1.jf.intel.com/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-04T18:27:12.511Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

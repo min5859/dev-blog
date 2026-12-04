@@ -1,0 +1,118 @@
+{
+  "id": "2026-12-05-linux-kernel-security-daily",
+  "topic": "linux-kernel-security",
+  "title": "2026-12-05 5.10·5.15 LTS 종료 — 커널 보안 렌즈",
+  "headline": "5.10·5.15 LTS가 EOL로 마감된 가운데 SCTP 할당 현대화가 net-next에 머지되고 imagination·crypto 하드닝 논의가 이어졌습니다.",
+  "date": "2026-12-05",
+  "summary": "이번 dossier는 어제 다룬 stable 태그 대비 신규 하드닝·네트워크 스택 변경에 초점을 맞췄습니다. cpufreq 이름 버퍼 ABI와 Rust for Linux 빌드 충돌, Xilinx clk probe 순서 회귀도 함께 추적할 가치가 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "SCTP 메모리 할당 현대화(net-next 머지)",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "SCTP·네트워크 하드닝·distro net-next 동기화 담당",
+      "verifyLink": "https://lists.openwall.net/netdev/2026/12/04/156",
+      "if": "SCTP 스택이나 net-next 보안 동기화를 담당한다면",
+      "do": "kmalloc_flex 전환과 sctp_auth_bytes __counted_by 주석이 들어간 커밋을 반영한 뒤 KASAN·하드닝 빌드에서 회귀 테스트를 수행하세요",
+      "verify": "Willem de Bruijn의 netdev 적용 공지와 linux-hardening 패치 본문을 대조하세요"
+    },
+    {
+      "title": "drm/imagination 펌웨어 세그먼트 로딩 공통화",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "drm/imagination·PowerVR 펌웨어 로드 경로 유지보수 담당",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/04/884",
+      "if": "PowerVR 또는 imagination DRM 펌웨어 경로를 유지한다면",
+      "do": "v3 시리즈의 헤더 필드 크기 수정·blob 해제·세그먼트 테이블 공통화 diff를 리뷰하고 파싱 경계 테스트를 준비하세요",
+      "verify": "cover letter 인용 항목과 패치 시리즈 원문을 확인하세요"
+    },
+    {
+      "title": "clk clocking-wizard probe 순서(UBSAN trap)",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "clk/xilinx·UBSAN 하드닝 빌드·FPGA SoC 플랫폼 담당",
+      "verifyLink": "https://lists.openwall.net/linux-hardening/2026/12/04/8",
+      "if": "__counted_by와 UBSAN_TRAP이 켜진 Xilinx FPGA 이미지를 빌드한다면",
+      "do": "clk_wzrd_probe에서 clk_data.num을 hws[] 접근 전에 설정하는 패치 적용 여부를 확인하고 부트 probe를 재검증하세요",
+      "verify": "패치 스레드의 UBSAN_TRAP 동작 설명과 하드웨어·QEMU probe 로그를 대조하세요"
+    },
+    {
+      "title": "cpufreq 드라이버 이름 종료 NUL vs Rust 빌드",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "cpufreq·Rust for Linux·Kirkwood 플랫폼 담당",
+      "verifyLink": "https://lists.openwall.net/linux-hardening/2026/12/04/27",
+      "if": "CONFIG_RUST=y와 KSPP cpufreq 하드닝 패치를 동시에 추적한다면",
+      "do": "코어 name[17] 확장안과 kirkwood 드라이버 이름 단축 대안을 비교하고 maintainer 합의 전까지 빌드 매트릭스를 점검하세요",
+      "verify": "Han 리뷰의 컴파일 오류 인용과 Anggara v2 스레드 원문을 함께 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**clk: clocking-wizard: Assign .num before accessing .hws**\n\nBen Cressey 패치(11패치 시리즈 06/11)가 clk_wzrd_probe()에서 hws[] 채우기 전에 clk_data.num을 설정해 __counted_by(num) 활성 시 UBSAN_BOUNDS·TRAP으로 probe가 멈추는 순서 버그를 고칩니다.\n\n영향: KSPP·Clang __counted_by 하드닝이 활성인 빌드에서 Xilinx clocking-wizard 노드 probe가 부트 초기에 trap될 수 있는 클래스입니다.\n\n> With __counted_by enabled, CONFIG_UBSAN_BOUNDS reports\nthe accesses and CONFIG_UBSAN_TRAP makes the first one trap during\nprobe.\n\n[원문 확인](https://lists.openwall.net/linux-hardening/2026/12/04/8)\n\n**drm/imagination: Commonize firmware segment loading**\n\nAlexandru Dadu v3(6패치)가 PowerVR 펌웨어 세그먼트 로딩을 디스크립터 테이블로 공통화하고 헤더 필드 크기를 바로잡으며 초기화 후 펌웨어 blob을 해제하고 커널 내부 메타데이터만 유지합니다.\n\n영향: GPU 펌웨어 파싱·매핑 경계를 단순화해 잘못된 헤더 처리와 중복 로직을 줄이는 신뢰 경계 강화로, imagination DRM 하드닝 추적 대상입니다.\n\n> - Remove duplications in segment-loading logic and removes the firmware\n  blob after processing.\n- Fix the sizes of firmware header fields.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/04/884)\n\n**sctp: improve memory allocation patterns**\n\nJamie Bainbridge 패치가 SCTP의 수동 FAM 크기 산술을 kmalloc_flex/kzalloc_flex 등으로 바꾸고 sctp_auth_bytes.data[]에 __counted_by(len)을 붙이며 endpoint 해시 테이블 할당 성공 후에만 전역 hashsize를 설정합니다. 2026-12-04 net-next에 머지되었습니다.\n\n영향: 레거시 SCTP 할당 패턴은 경계 검사·KASAN 하드닝과 맞지 않아, 네트워크 보안 스택 현대화·__counted_by 검증의 대표 사례입니다.\n\n> Use modern alloc wrappers and dereference types where appropriate.\nAnnotate sctp_auth_bytes.data[] with __counted_by() to enable checking.\n\n[원문 확인](https://lists.openwall.net/linux-hardening/2026/12/01/11)\n\n**crypto: gcm, ccm - Derive the rfc4106/rfc4309 IV from the request context**\n\nJack Wallner 패치가 RFC4106/RFC4309 IV 포인터를 subreq+1 대신 rctx+1에서 계산해 FORTIFY_SOURCE field-spanning write 경고를 없애며, 주소는 동일해 기능 변화는 없다고 명시합니다.\n\n영향: IPsec AEAD 경로는 PTR_ALIGN() 하드닝과 맞물려 crypto self-test·FORTIFY 빌드가 깨질 수 있어 KSPP crypto 하드닝 추적의 핵심 항목입니다.\n\n> No functional change. With this patch and the PTR_ALIGN() one applied,\nthe self-tests run without the warning.\n\n[원문 확인](https://lists.openwall.net/linux-hardening/2026/11/29/11)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**cpufreq: Allow a terminator after a full-length driver name**\n\nAnggara Putra v2가 CPUfreq 드라이버 name 필드를 CPUFREQ_NAME_LEN+1로 늘리고 scaling_driver 출력을 sysfs_emit()으로 바꿔 16바이트를 꽉 채운 \"kirkwood-cpufreq\"에 종료 NUL을 둘 수 있게 합니다.\n\n영향: KSPP·컴파일러 진단이 sysfs 문자열 경계를 추적하는 맥락에서, 코어 이름 버퍼 ABI와 userspace scaling_driver 가독성이 함께 바뀌는 논의입니다.\n\n> \"kirkwood-cpufreq\" fills all 16 bytes of the driver name.\nReserve a byte for the driver's name terminator and use sysfs_emit()\nto fit the complete name and newline.\n\n[원문 확인](https://lists.openwall.net/linux-hardening/2026/12/04/16)\n\n**cpufreq: Allow a terminator after a full-length driver name (리뷰)**\n\nZhongqiu Han 리뷰가 코어 name[17] 확장이 CONFIG_RUST=y 빌드에서 rust/kernel/cpufreq.rs 배열 크기 불일치를 일으키고, 기존 CPUFREQ_NAME_LEN=15+NUL 규약상 kirkwood 드라이버 이름 단축이 더 나을 수 있다고 지적합니다.\n\n영향: 하드닝 패치가 Rust for Linux·userspace scaling_driver 문자열과 충돌할 수 있어, 보안 렌즈 독자는 ABI·빌드 조합 회귀를 함께 봐야 합니다.\n\n> 1.This breaks CONFIG_RUST=y builds:\n\nerror[E0308]: mismatched types\n    expected an array with a size of 17, found one with a size of 16\n\n[원문 확인](https://lists.openwall.net/linux-hardening/2026/12/04/27)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "SCTP 메모리 할당 현대화 패치",
+      "url": "https://lists.openwall.net/linux-hardening/2026/12/01/11",
+      "note": "thread"
+    },
+    {
+      "title": "SCTP 패치 net-next 적용 공지",
+      "url": "https://lists.openwall.net/netdev/2026/12/04/156",
+      "note": "thread"
+    },
+    {
+      "title": "drm/imagination 펌웨어 세그먼트 공통화 v3",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/884",
+      "note": "thread"
+    },
+    {
+      "title": "clk clocking-wizard probe 순서 수정",
+      "url": "https://lists.openwall.net/linux-hardening/2026/12/04/8",
+      "note": "thread"
+    },
+    {
+      "title": "crypto GCM/CCM IV rctx+1 유도",
+      "url": "https://lists.openwall.net/linux-hardening/2026/11/29/11",
+      "note": "thread"
+    },
+    {
+      "title": "cpufreq 드라이버 이름 종료 NUL v2",
+      "url": "https://lists.openwall.net/linux-hardening/2026/12/04/16",
+      "note": "thread"
+    },
+    {
+      "title": "cpufreq 이름 버퍼 확장 Rust 빌드 리뷰",
+      "url": "https://lists.openwall.net/linux-hardening/2026/12/04/27",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-04T18:15:49.165Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
