@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-06-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-06 sk_clone UAF·RT락 — PREEMPT_RT·저지연",
+  "headline": "sk_clone UAF 수정·eBPF neighbour 회귀·PXA27x RT 락·stmmac VLAN 정리가 net/usb-next 스레드에서 동시에 진행 중입니다.",
+  "date": "2026-12-06",
+  "summary": "TCP 클론 경로의 sk_refcnt·sk_bpf_storage 미초기화는 BPF/LSM 훅에서 UAF·패닉으로 이어질 수 있어 CVE 기록과 함께 v2 패치가 올라왔습니다. 저지연·PREEMPT_RT 관점에서는 neighbour ARP 큐·gadget giveback 락 패턴과 stmmac RX offload 정리도 함께 추적할 가치가 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "eBPF",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "net: init sk_refcnt, sk_state, sk_bpf_storage on clone",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "BPF sk_storage·LSM 소켓 훅·TCP/MPTCP/SCTP 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/20261205172057.53933-2-bestswngs@gmail.com/T/",
+      "if": "LSM·sk_storage tracing으로 SYN 수신 sk_clone() 경로를 관측 중이라면,",
+      "do": "Weiming Shi net v2(Fixes 30897832d8b9) 적용·stable 백포트 후보를 검토하세요.",
+      "verify": "스레드 스택과 CVE-2026-139313 원문에서 refcount 타이밍을 확인하세요."
+    },
+    {
+      "title": "net: neighbour: skip the stale dst lookup for a redirected skb",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "bpf_redirect_neigh·nft netdev·neighbour 서브시스템 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/CORE-J9UK.v2.r0.20261205124820-1@mojatatu.com/T/",
+      "if": "bpf_redirect_neigh()나 nft fwd로 skb를 다른 netdev에 주차한 뒤 ARP 큐를 drain한다면,",
+      "do": "Jamal Hadi Salim v2(Acked-by Alexei Starovoitov, Fixes 13a43d94ab02) diff를 테스트 네트에 반영해 보세요.",
+      "verify": "syzbot 패치 페이지와 lore 스레드에서 skb->dev 가드 조건을 확인하세요."
+    },
+    {
+      "title": "usb: gadget: pxa27x_udc: fix locking in req_done() on PREEMPT_RT",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "USB gadget UDC·PREEMPT_RT 임베디드 플랫폼 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261205063000.75015-1-xinsheng.zhu.ny@gmail.com/T/",
+      "if": "PXA27x gadget UDC를 PREEMPT_RT 제품에 쓰고 5e23e90f3388 이후 giveback 경로를 쓴다면,",
+      "do": "usb-next v2의 spin_unlock/spin_lock·ep->lock 유지 패치를 dummy-hcd/usbip RT 패턴과 대조해 적용을 검토하세요.",
+      "verify": "linux-rt-devel 스레드에서 IRQ-off giveback 설명과 v2 diff를 확인하세요."
+    },
+    {
+      "title": "net: stmmac: remove software VLAN tag stripping",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "stmmac·AF_XDP/XDP multi-buffer·EEE PHY 운영자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/axRK7-_y0UmjBOHL@lore-desk/T/",
+      "if": "dwmac100/1000·DWXLGMAC에서 EEE LPI와 VLAN offload 플래그를 함께 운용한다면,",
+      "do": "net-next v14에서 HW RX offload만 feature 광고하는 변경과 후속 phylink 패치 일정을 함께 추적하세요.",
+      "verify": "LPI·RXC stop 관련 Medium 코멘트와 작성자 CONFIG_VLAN_8021Q=n 답변을 원문에서 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다. usb-next·net-next 머지 일정은 각 스레드에서 아직 확정 전으로 보이며, 확�인 필요합니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: init sk_refcnt, sk_state, sk_bpf_storage on clone**\n\nWeiming Shi net v2는 __GFP_ZERO 없이 sk_prot_alloc()된 클론의 sk_refcnt·sk_state·sk_bpf_storage를 초기화하고, security_sk_clone()을 sock_copy()에서 빼 inet_csk_clone_lock()/mptcp_sk_clone_init()/sctp_clone_sock()으로 옮기며 bpf_sk_storage_clone()의 임시 refcount_set(0) 워크어라운드를 제거합니다.\n\n영향: TCP SYN 수신 경로 sk_clone() 중 BPF/LSM 훅이 초기화되지 않은 sk_refcnt에 refcount_inc_not_zero()를 호출하면 조기 free·KASAN UAF·패닉이 납니다. LSM·sk_storage tracing을 쓰는 RT/관측 호스트는 Fixes 30897832d8b9 회귀를 백포트 후보로 봐야 합니다.\n\n> refcount_t: underflow; use-after-free.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261205172057.53933-2-bestswngs@gmail.com/T/)\n\n> Caller must call security_sk_clone() once the clone is initialized\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261205172057.53933-2-bestswngs@gmail.com/T/)\n\n> bpf_sk_storage_get() with BPF_SK_STORAGE_GET_F_CREATE rely on refcount_inc_not_zero()\n\n[원문 확인](https://www.cve.org/CVERecord?id=CVE-2026-139313)\n\nbugs.sh 신고 재현 조건 공개 범위와 net 트리 stable 백포트 일정은 확인 필요합니다.\n\n**net: neighbour: skip the stale dst lookup for a redirected skb**\n\nJamal Hadi Salim net-next v2는 neigh_update_process_arp_queue()의 dst 기반 neighbour 재조회를 skb->dev == neigh->dev이면 건너뜁니다. bpf_redirect_neigh()나 nft fwd device로 다른 디바이스에 주차된 skb가 원래 라우트 dst로 잘못된 neigh·MAC을 쓰는 문제를 막습니다.\n\n영향: eBPF redirect·tc/nft로 패킷을 다른 netdev에 넘기는 저지연 경로에서 ARP 큐 drain 시 잘못된 L2 헤더가 나가면 ND·연결성이 조용히 깨집니다. teql처럼 skb->dev가 slave neigh->dev와 다른 경우는 기존 lookup을 유지합니다.\n\n> Acked-by: Alexei Starovoitov <ast@kernel.org>\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/CORE-J9UK.v2.r0.20261205124820-1@mojatatu.com/T/)\n\n> When skb->dev is neigh->dev 'neigh' is the top-level one.\n\n[원문 확인](https://ci.syzbot.org/patches/c1e6aa86-6709-44e3-b170-72156314b6b1)\n\n이슈 발견 경로에 대한 netdev-bot 요청 응답과 bpf_redirect_neigh nexthop dst drop 시리즈와의 관계는 확인 필요합니다.\n\n**usb: gadget: pxa27x_udc: fix locking in req_done() on PREEMPT_RT**\n\nusb-next v2는 req_done()에서 local_irq_save/restore 대신 ep->lock을 spin_unlock/spin_lock으로 풀었다 다시 잡은 뒤 usb_gadget_giveback_request()를 호출해 PREEMPT_RT에서 슬립 가능한 spinlock을 IRQ-off 상태에서 잡지 않게 합니다. v2는 pflags가 NULL일 때 ep_del_request() 전에 ep->lock을 잡고, pxa_ep_dequeue()에서 lookup~제거까지 lock을 유지합니다.\n\n영향: PXA27x gadget UDC를 PREEMPT_RT 제품에 쓰는 팀은 5e23e90f3388 이후 IRQ-off+giveback 패턴이 RT에서 데드락·우선순위 역전으로 이어질 수 있어 dummy-hcd/usbip와 같은 RT 락 패턴 정렬이 필요합니다.\n\n> spinlocks, which become sleeping locks on PREEMPT_RT and cannot be acquired with interrupts disabled.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261205063000.75015-1-xinsheng.zhu.ny@gmail.com/T/)\n\n> pflags is only used as a boolean in req_done() and its wrappers\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/05/439)\n\npxa_ep_dequeue() 락 변경을 커밋 메시지에 넣을지, v1 empty lock cycle 지적에 대한 추가 응답 여부는 확인 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: stmmac: remove software VLAN tag stripping**\n\nLorenzo Bianconi net-next v14 2/5는 stmmac_rx_vlan() 소프트웨어 VLAN strip 폴백을 제거하고, 실제 HW RX offload가 있는 코어만 NETIF_F_HW_VLAN_CTAG_RX/STAG_RX를 광고합니다. Dec 5 스레드에서 Sashiko가 dwmac100/1000·일부 DWXLGMAC에서 NETIF_F_VLAN_FEATURES 비면 EEE LPI 중 RXC stop이 켜질 수 있다고 Medium으로 짚었고, 작성자는 CONFIG_VLAN_8021Q=n과 동일한 기존 이슈라 별도 패치로 고치겠다고 답했습니다.\n\n영향: AF_XDP multi-buff 시리즈의 RX 경로 정리는 제로카피·저지연 NIC 스택에 직접 닿고, LPI에서 RXC가 멈추면 멀티캐스트/ND 갱신이 지연될 수 있어 EEE STMMAC 보드 운영자는 feature 플래그 변화와 후속 phylink 패치를 함께 봐야 합니다.\n\n> NETIF_F_HW_VLAN_CTAG_RX and NETIF_F_HW_VLAN_STAG_RX are now advertised only on cores that actually provide hardware RX VLAN offload.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/axRK7-_y0UmjBOHL@lore-desk/T/)\n\n> With this patch, the PHY is allowed to stop RXC in LPI on dwmac100/dwmac1000\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/axRK7-_y0UmjBOHL@lore-desk/T/)\n\n> this issue is not introduced by this patch (CONFIG_VLAN_8021Q=n)\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/axRK7-_y0UmjBOHL@lore-desk/T/)\n\neee_rx_clk_stop_enable를 NETIF_F_VLAN_FEATURES와 decouple하는 후속 패치·v14 XDP multi-buff 시리즈 net-next 머지 여부는 확인 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "usb: gadget: pxa27x_udc: fix locking in req_done() on PREEMPT_RT (linux-rt-devel)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261205063000.75015-1-xinsheng.zhu.ny@gmail.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "pxa27x_udc PREEMPT_RT v2 follow-up (Sashiko)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/sashiko-outbox-251139@kernel.org/T/",
+      "note": "thread"
+    },
+    {
+      "title": "pxa27x_udc pflags simplification review",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/05/439",
+      "note": "thread"
+    },
+    {
+      "title": "net: neighbour: skip the stale dst lookup for a redirected skb",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/CORE-J9UK.v2.r0.20261205124820-1@mojatatu.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "neighbour redirect skb syzbot patch",
+      "url": "https://ci.syzbot.org/patches/c1e6aa86-6709-44e3-b170-72156314b6b1",
+      "note": "thread"
+    },
+    {
+      "title": "net: init sk_refcnt, sk_state, sk_bpf_storage on clone",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261205172057.53933-2-bestswngs@gmail.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "CVE-2026-139313",
+      "url": "https://www.cve.org/CVERecord?id=CVE-2026-139313",
+      "note": "cve"
+    },
+    {
+      "title": "net: stmmac: remove software VLAN tag stripping",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/axRK7-_y0UmjBOHL@lore-desk/T/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-05T18:31:07.284Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

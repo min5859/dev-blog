@@ -1,0 +1,160 @@
+{
+  "id": "2026-12-06-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-06 pagemap UAF 백포트 — GPU·AI 렌즈",
+  "headline": "6.18.y pagemap use-after-put 백포트, fb-helper blank 회귀, udmabuf huge mmap 약 93% 단축이 dri-devel 중심 이슈입니다.",
+  "date": "2026-12-06",
+  "summary": "drm/pagemap 마이그레이션 실패 경로 UAF와 fbdev blank 유지 회귀가 stable·헤드리스 운영에 직결됩니다. virtio-gpu udmabuf huge mmap 최적화와 V3D·nova-core·udlfb 정리 패치도 함께 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "drm",
+    "gpu"
+  ],
+  "highlights": [
+    {
+      "title": "drm/pagemap: Fix folio allocation fallback and use-after-put",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "drm/pagemap·GPU SVM 이전·6.18.y stable 유지보수",
+      "verifyLink": "https://lists.openwall.net/linux-cve-announce/2026/09/16/28",
+      "if": "Intel Xe 등 drm_pagemap(SVM/디바이스→RAM 이전) 스택을 6.18 LTS·stable에서 유지한다면",
+      "do": "Matthew Brost v1(6.18.y 백포트) 적용 여부와 use-after-put 훈크만 포함되는지 트리를 확인하세요",
+      "verify": "CVE 공지와 gregkh/linux 백포트 커밋 원문에서 put_page() 이후 folio_order() 호출이 제거됐는지 대조하세요"
+    },
+    {
+      "title": "drm/fb-helper: Keep blanked outputs off across restore and hotplug",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm fb-helper·atomic fbdev·서버/노트북 헤드리스 콘솔blank 운영",
+      "verifyLink": "https://lkml.iu.edu/2612.0/14785.html",
+      "if": "fwupd 등으로 DRM 디바이스를 열었다 닫거나 hotplug만 하는 헤드리스 노트북을 운영한다면",
+      "do": "Anush Veeranala v2의 dpms_mode 기억·비강제 restore 시 blank 유지 동작을 스레드와 QEMU qxl 시나리오 결과를 따라 검토하세요",
+      "verify": "원문 스레드에서 consoleblank 후 내부 패널이 다시 켜지던 회귀 설명과 forced restore 시 DPMS_ON 리셋을 확인하세요"
+    },
+    {
+      "title": "udmabuf: speed up mmap() of huge page backed buffers",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "virtio-gpu·udmabuf/dma-buf·crosvm/QEMU GPU 메모리 공유",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261205-feat-udmabuf-huge-pfnmap-v4-2-c1e1a1d22e27@linux.dev/",
+      "if": "QEMU/crosvm virtio-gpu blob→udmabuf로 게스트 huge 메모리를 호스트 CPU mmap한다면",
+      "do": "Qiliang Yuan v4의 thp_get_unmapped_area·huge_fault() PMD 매핑과 Lorenzo mm PFN fault race 시리즈 의존 관계를 merge 순서까지 추적하세요",
+      "verify": "벤치 원문에서 4GiB hugetlb mmap·touch 시간이 약 201ms에서 약 13.8ms(-93%)로 줄었다는 수치를 확인하세요"
+    },
+    {
+      "title": "fbdev: fix udlfb shadow buffer and framebuffer registration",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "udlfb·fbmem·DisplayLink USB 디스플레이·stable 백포트",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/05/1184",
+      "if": "DisplayLink USB(udlfb)에서 모드 전환이나 fbcon takeover 실패 경로를 다룬다면",
+      "do": "YuanZhe Liu v4의 render_mutex·shadow buffer 동기화와 fbmem 등록 반환값 변경을 stable Cc 맥락에서 검토하세요",
+      "verify": "패치 설명과 stable 스레드에서 compile-tested only·하드웨어 미검증 문구를 읽고 실기 검증 필요 여부를 판단하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/pagemap: Fix folio allocation fallback and use-after-put**\n\nMatthew Brost v1은 6.18.y용 백포트로, drm_pagemap_migrate_populate_ram_pfn() 오류 경로에서 put_page() 이후 folio_order()를 호출하던 use-after-put만 고칩니다(메인라인의 THP 폴리오 폴백·src_pages 재구성은 6.18.y에 없음).\n\n영향: drm_pagemap(SVM/디바이스→RAM 이전)을 쓰는 Intel Xe 등 스택은 마이그레이션 실패 경로에서 페이지 참조 해제 후 folio 메타데이터를 읽어 CVE-2026-89805급 UAF가 날 수 있으므로 6.18 LTS·stable 추적자는 백포트 적용 여부를 봐야 합니다. 2026-12-05 certik.com v1 스레드가 linux-6.18.y에 pick되었는지는 확인이 필요하고, 6.18.y에서 higher-order folio·THP 폴백 없이 use-after-put만으로 충분한지도 확인이 필요합니다.\n\n> order was computed via folio_order(page_folio(page)) *after* put_page(page) had already dropped the reference, resulting in a use-after-free/put\n\n[원문 확인](https://lists.openwall.net/linux-cve-announce/2026/09/16/28)\n\n**drm/fb-helper: Keep blanked outputs off across restore and hotplug**\n\nAnush Veeranala v2가 fb_helper->dpms_mode로 마지막 blank DPMS를 기억하고, atomic 드라이버의 비강제 restore(마지막 close·hotplug) 시 drm_client_modeset_dpms()로 blanked fbdev 출력을 끈 상태로 유지합니다; forced restore는 DPMS_ON으로 리셋합니다.\n\n영향: fwupd처럼 DRM 디바이스를 열었다 닫거나 핫플러그만으로도 consoleblank 후 내부 패널이 계속 켜지는 헤드리스 노트북 전력·프라이버시 회귀를 막으므로 atomic fb-helper·fbcon 상호작용 담당자에게 중요합니다. legacy(non-atomic) 드라이버는 의도적으로 미변경인지 실제 하드웨어 검증 시점은 확인이 필요합니다.\n\n> On a laptop serving headless with its lid closed, the internal panel then stays lit indefinitely.\n\n[원문 확인](https://lkml.iu.edu/2612.0/14785.html)\n\n**fbdev: fix udlfb shadow buffer and framebuffer registration**\n\nYuanZhe Liu v4가 udlfb에서 큰 모드 전환 시 stale shadow buffer로 dlfb_render_hline() OOB를 막고(render_mutex로 버퍼·line_length 게시), fbmem do_register_framebuffer()가 fbcon takeover 실패 후에도 등록 성공을 반환하도록 바꿉니다.\n\n영향: DisplayLink USB 어댑터(udlfb) 경로에서 모드 변경·fbcon 거부 시 registered_fb[] dangling과 해제된 fb_info 접근이 나올 수 있어 stable 후보(Cc: stable)로 fbdev/콘솔 스택 담당자가 추적할 만합니다. DisplayLink 실기에서 v4 shadow buffer 동기화가 race 없는지, fbcon hook 반환값 정리는 별도 패치로 남는 영향은 확인이 필요합니다.\n\n> dlfb_render_hline() then compares lines of the larger framebuffer against that buffer and reads beyond its end.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/05/1184)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/v3d: Remove V3D 3.3 and 4.1 support**\n\nMaíra Canal v2가 deprecated된 V3D 3.3(BCM7268)·4.1(BCM7278) 지원을 드라이버와 DT binding에서 제거하고, GCA·bridge reset·3.x perf counter 등 전용 코드와 compatibles를 삭제합니다(Broadcom Acked-by).\n\n영향: Mesa가 2024년에 해당 세대 지원을 끊은 뒤 dri-devel에 사용자 신고가 없어 BCM7268/7278 STB류는 커널 V3D로 더 이상 bring-up할 수 없게 되므로 Raspberry Pi(4.2+) 중심 V3D 유지보수 범위가 명확해집니다. v2 시리즈 merge 대상 브랜치·릴리스 타이밍은 확인이 필요합니다.\n\n> drop their compatibles and the code only they used, such as the GCA registers, the bridge reset path\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261205-v3d-remove-33-41-v2-1-b87873c45c88@igalia.com/)\n\n**udmabuf: speed up mmap() of huge page backed buffers**\n\nQiliang Yuan v4(3패치)가 dma-buf mmap 대형 매핑을 PMD에 정렬(thp_get_unmapped_area)하고 udmabuf에 ->huge_fault()로 연속 huge PFN 구간을 PMD 한 개로 매핑해 hugetlb/shmem THP 경로 mmap·touch 시간을 약 93% 줄입니다(Lorenzo mm PFN fault race 시리즈 의존).\n\n영향: QEMU/crosvm virtio-gpu blob→udmabuf 경로는 게스트 2MiB huge 메모리를 호스트가 CPU mmap하는데, 4GiB 버퍼가 백만 PTE를 쓰는 병목을 없애 GPU 가상화·호스트 렌더 성능에 직결됩니다. Lorenzo mm huge/non-huge fault race v2가 선행 merge되는지, VFIO dma-buf mmap 등 다른 exporter와의 공통 인프라 정리 시점은 확인이 필요합니다.\n\n> mapping and touching a 4 GiB buffer inserts a million PTEs and takes over 200 ms.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261205-feat-udmabuf-huge-pfnmap-v4-0-c1e1a1d22e27@linux.dev/)\n\n**gpu: nova-core: mm: document fence signalling lock dependencies**\n\nDanilo Krummrich 2패치가 drm-rust-next에 적용됨: nova-core mm에 PRAMIN/TLB 잠금과 reclaimable allocation·DMA fence 시그널 경로 간 전이적 데드락 규칙을 문서화하고, TLB BAR 레지스터 접근을 mutex 뒤 with_bar_locked()로 직렬화합니다.\n\n영향: nova-core GPU MM은 fence 시그널 크리티컬 패스와 메모리 reclaim이 교차하면 영구 대기할 수 있어, Rust GPU 드라이버·dma-buf fence 계약을 지키는 mm/TLB 패치 작성자에게 필수 가이드입니다. linux-next 통합 후 fault replay/cancellation 등 TLB 경로 확장 시 규칙 준수 검증은 확인이 필요합니다.\n\n> reclaim may wait for a DMA fence whose signalling path needs the same lock.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261203215019.2870117-1-dakr@kernel.org/T/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/pagemap 6.18.y 백포트 (use-after-put hunk)",
+      "url": "https://github.com/gregkh/linux/commit/10e92e18e3dab081789d868878f2ecce6166948a",
+      "note": "commit"
+    },
+    {
+      "title": "CVE-2026-89805 공지 (folio_order after put_page)",
+      "url": "https://lists.openwall.net/linux-cve-announce/2026/09/16/28",
+      "note": "cve"
+    },
+    {
+      "title": "drm/pagemap 메인라인 수정 (order before release)",
+      "url": "https://github.com/gregkh/linux/commit/df72e55e754c8d449321ddddad19a8bd3cb8d032",
+      "note": "commit"
+    },
+    {
+      "title": "drm/fb-helper blank 유지 v2",
+      "url": "https://lkml.iu.edu/2612.0/14785.html",
+      "note": "thread"
+    },
+    {
+      "title": "drm/v3d Remove 3.3 and 4.1 v2 (driver)",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261205-v3d-remove-33-41-v2-1-b87873c45c88@igalia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/v3d DT binding Remove 3.3 and 4.1 v2",
+      "url": "https://lore-kernel.gnuweeb.org/linux-devicetree/20261205-v3d-remove-33-41-v2-2-b87873c45c88@igalia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "v3d_drv.c deprecation 문구",
+      "url": "https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/v3d/v3d_drv.c",
+      "note": "changelog"
+    },
+    {
+      "title": "udmabuf huge pfnmap v4 커버 레터",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261205-feat-udmabuf-huge-pfnmap-v4-0-c1e1a1d22e27@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "udmabuf huge pfnmap v4 벤치",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261205-feat-udmabuf-huge-pfnmap-v4-2-c1e1a1d22e27@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "udmabuf dma-buf thp_get_unmapped_area",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261205-feat-udmabuf-huge-pfnmap-v4-1-c1e1a1d22e27@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "nova-core mm drm-rust-next 적용 통지",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261205171636.4040557-1-dakr@kernel.org/T/",
+      "note": "thread"
+    },
+    {
+      "title": "nova-core fence signalling lock dependencies",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261203215019.2870117-1-dakr@kernel.org/T/",
+      "note": "thread"
+    },
+    {
+      "title": "udlfb shadow buffer OOB",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/05/1184",
+      "note": "thread"
+    },
+    {
+      "title": "fbmem registered_fb dangling",
+      "url": "https://patchew.org/linux/20261204093601.9900-1-25031212351@stu.xidian.edu.cn/20261204160835.16470-1-25031212351@stu.xidian.edu.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "udlfb v4 stable Cc (compile-tested only)",
+      "url": "https://lore-kernel.gnuweeb.org/stable/20261204093601.9900-1-25031212351@stu.xidian.edu.cn/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-05T18:34:05.065Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

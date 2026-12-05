@@ -1,0 +1,147 @@
+{
+  "id": "2026-12-06-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-06 Clang·USBIO·RfL — Linux Toolchain 렌즈",
+  "headline": "Clang 경고와 정적 분석이 net pd692x0·USBIO·TLMI 빌드를 건드렸고, RfL은 7.5-rc1 alloc pull과 drm/tyr GPUVM unmap 체인이 이어집니다.",
+  "date": "2026-12-06",
+  "summary": "LLVM=1·W=1 및 Clang 정적 분석이 네트워크·USB·플랫폼 드라이버 쪽 반환 타입·URB·헤더 의존성 문제를 표면화했습니다. Rust-for-Linux는 alloc-7.5-rc1 태그 공유와 drm-rust-next의 2MB partial unmap·out-of-sync unmap 준비로 vm_bind 의존 작업을 맞추는 중입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "LLVM",
+    "Clang",
+    "Rust-for-Linux",
+    "툴체인"
+  ],
+  "highlights": [
+    {
+      "title": "usbio: 종료 URB 상태 재제출·maxpacket 검증",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Clang 정적 분석·USB misc/usbio·Intel USBIO 스택 유지보수",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/04/3129",
+      "if": "LLVM=1로 usbio를 빌드하거나 USBIO 브리지 stable 백포트(Cc: stable)를 검토한다면,",
+      "do": "종료 URB 상태에서 bulk IN 재제출을 막는 패치와 probe maxpacket 하한 검증이 mainline ack·머지 전인지 스레드를 따라가세요.",
+      "verify": "패치 설명의 resubmit 중단 조건과 maxpacket 거부 경로를 patchew·openwall 원문으로 대조하세요."
+    },
+    {
+      "title": "pd692x0: I2C 실패 시 fw_upload_err 정규화",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "LLVM 빌드·net/pse-pd·fw_upload 프레임워크 유지보수",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/netdev/20261204211837.4039719-1-irogers@google.com/t/",
+      "if": "allyesconfig·LLVM=1 W=1에서 -Wimplicit-int-enum-cast를 추적하거나 PoE 펌웨어 업로드 sysfs 오류 문자열을 본다면,",
+      "do": "두 return 경로가 FW_UPLOAD_ERR_RW_ERROR로 맞춰진 v2 패치와 net-next 수락 여부를 netdev 스레드에서 확인하세요.",
+      "verify": "펌웨어 업로드 코어가 read-write-error를 보고하는 인용문이 패치 본문과 일치하는지 lore 원문을 열어보세요."
+    },
+    {
+      "title": "Lenovo TLMI: MKDEV implicit declaration 빌드 실패",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "LLVM 0-day CI·platform/x86 Lenovo TLMI 패치 작성자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/05/669",
+      "if": "kernel test robot의 W=1·randconfig 실패나 TLMI 시리즈 05/13 리뷰를 담당한다면,",
+      "do": "tlmi-config.c의 MKDEV 호출에 필요한 kdev_t 관련 헤더 누락 여부와 후속 패치 범위(tlmi-auth 등)를 큐 상태와 함께 점검하세요.",
+      "verify": "Clang 22.1.8·gcc-14 randconfig 오류 메시지가 robot 보고와 동일한지 openwall 스레드를 확인하세요."
+    },
+    {
+      "title": "RfL 7.5-rc1 alloc pull·drm-rust-next GPUVM unmap",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust-for-Linux alloc 서브시스템·drm-rust-next 개발자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/05/1083",
+      "if": "drm-rust-next에서 고정 용량 컬렉션·in-place init·vm_bind 준비 코드를 맞춘다면,",
+      "do": "tags/alloc-7.5-rc1·alloc-vec-7.5-rc1 DRM 트리 공유와 2MB partial unmap 적용·out-of-sync unmap 시리즈 리베이스 타이밍을 한 흐름으로 추적하세요.",
+      "verify": "pull 요약의 ArrayVec·push_init 인용과 Applied to drm-rust-next 회신을 각각 LKML·openwall 링크로 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**usb: misc: usbio: fix fatal URB resubmission and probe maxpacket bounds**\n\nElkin Cruz v2(2패치)는 usbio_bulk_recv()가 -EPIPE·-ENODEV 등 종료 URB 상태에서도 bulk IN URB를 재제출해 softirq 루프가 날 수 있는 경로를 막고, usbio_probe()에서 control/bulk maxpacket이 패킷 헤더보다 작으면 -EIO로 거부합니다(v2는 Sakari Ailus 피드백 반영). Clang 정적 분석으로 발견·linux-next 대조 후 하드웨어 미검증입니다.\n\n영향: 새 Clang 커널 버그 클래스 검사가 USBIO 브리지 드라이버의 치명적 URB 루프와 malformed descriptor 버퍼 오버플로우를 동시에 건드리므로, LLVM=1·usb 드라이버·stable 백포트 관심자가 toolchain 신호와 런타임 안정성을 함께 봐야 합니다. linux-usb maintainer ack·mainline 머지 시점과 실제 USBIO 하드웨어 재현 여부는 확인 필요합니다.\n\n> Return without resubmitting on -ENOENT, -ECONNRESET, -ENODEV, -ESHUTDOWN, and -EPIPE\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/04/3129)\n\n**usb: misc: usbio: fix fatal URB resubmission and probe maxpacket bounds (maxpacket)**\n\n패치 2/2는 control 또는 bulk endpoint maxpacket이 struct usbio_ctrl_packet 크기보다 작은 장치를 -EIO로 거부합니다.\n\n영향: probe 단계에서 malformed descriptor로 인한 버퍼 오버플로우 가능 경로를 줄입니다.\n\n> Reject devices with -EIO when control or bulk endpoint maxpacket sizes are smaller than sizeof(struct usbio_ctrl_packet)\n\n[원문 확인](https://patchew.org/linux/20261204205138.874599-1-elkin@google.com/20261204205138.874599-3-elkin@google.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: pse-pd: pd692x0: Return FW_UPLOAD_ERR_RW_ERROR on I2C send failure**\n\nIan Rogers v2 net-next 패치는 pd692x0_fw_reset()·pd692x0_fw_write()에서 i2c_master_send() 실패 시 음수 errno를 그대로 enum fw_upload_err로 반환하던 두 경로를 FW_UPLOAD_ERR_RW_ERROR로 맞춥니다. Kory Maincent는 Fixes 없이 net-next에 올릴 2줄 수정을 수락했습니다.\n\n영향: Clang -Wimplicit-int-enum-cast(allyesconfig, LLVM=1 W=1)이 드라이버 반환 타입 불일치를 잡아 펌웨어 업로드 sysfs가 unknown-error 대신 read-write-error를 보고하게 하므로, LLVM 경고 확대·PoE 펌웨어 업로드 경로를 함께 추적하는 toolchain·netdev 담당자에게 관련이 있습니다. net-next 머지 일정과 PD692x0 하드웨어 런타임 검증 없음은 확인 필요합니다.\n\n> Return FW_UPLOAD_ERR_RW_ERROR on both paths so the firmware upload core receives a valid enum fw_upload_err and reports \"read-write-error\" instead of logging an invalid error code\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20261204211837.4039719-1-irogers@google.com/t/)\n\n**platform/x86: lenovo: tlmi: New tlmi driver for common WMI implementation**\n\nkernel test robot가 Mark Pearson TLMI 시리즈 05/13에 대해 linus/master와 v7.4-rc5 next-20261203에서 W=1 빌드 오류를 보고했습니다. tlmi-config.c:73의 MKDEV(0,0) 호출이 선언되지 않은 함수로 간주되어 Clang 22.1.8·gcc-14 randconfig 모두 실패합니다.\n\n영향: llvm 리스트로 보고된 implicit declaration는 Clang -Werror·randconfig CI에서 신규 platform 드라이버 병합을 막는 대표 신호이므로, toolchain·platform/x86 담당자는 MKDEV 등 kdev_t 헤더 누락 클래스를 패치 리뷰 시 확인해야 합니다. 시리즈 후속 패치의 다른 파일 빌드 오류 수정 범위와 platform-driver-x86 큐 상태는 확인 필요합니다.\n\n> error: call to undeclared function 'MKDEV'; ISO C99 and later do not support implicit function declarations\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/05/669)\n\n**drm/tyr: fix partial 2MB block unmaps on GPUVM remap**\n\nAlice Ryhl는 arm-lpae가 2MB 블록 부분 unmap을 거부해 GpuVmData::sm_step_remap()이 실패하던 문제를 4패치로 drm-rust-next에 적용했고, 적용 시 GpuVa::data_ref()를 GpuVa::data()로 이름 변경했습니다. 2MB 경계로 unmap 확장·pt_unmap() 언더플로우 방어가 포함됩니다.\n\n영향: RfL Tyr VM remap는 rust DRM/gpuvm·iommu pgtable 접근자와 맞물리므로, 이 수정이 drm-rust-next에 들어가면 out-of-sync unmap 시리즈와 vm_bind ioctl 작업의 공통 전제가 됩니다. mainline 상향 일정과 casting 변경 이후 out-of-sync unmap 시리즈 리베이스 타이밍은 확인 필요합니다.\n\n> arm-lpae rejects unmapping part of a 2MB block. As a result, a partial unmap or overlapping remap that splits a 2MB block in GpuVmData::sm_step_remap() fails\n\n[원문 확인](https://patchew.org/linux/20261117-tyr-remap-2mb-v1-0-2a8efd4c8180@google.com/)\n\n**drm/tyr: unmap regions out-of-sync with gpuvm**\n\nDeborah Brouwer 2패치 시리즈는 sm_step_map()/sm_step_remap() 실패 후 gpuvm과 어긋날 수 있는 범위를 GpuVmData::pt_out_of_sync에 기록하고, unmap 시 해당 구간만 pt_unmap_mapped로 페이지 단위 제거하도록 합니다. vm_bind ioctl 도입 준비이며 2MB 부분 unmap 수정 시리즈에 의존합니다.\n\n영향: Rust-for-Linux Tyr GPUVM 경로에서 페이지 테이블·gpuvm 북키핑 불일치 시 unmap 실패를 피하는 로직은 RfL drm/tyr·arm-lpae 연동 리뷰의 선행 조건입니다. drm-rust-next 머지·2MB remap fix 리베이스 완료 시점과 하드웨어 AS disable 후속 패치 일정은 확인 필요합니다.\n\n> This series prepares for the introduction of the vm_bind ioctl by keeping track of regions that may be out of sync with gpuvm\n\n[원문 확인](https://patchew.org/linux/20261204-b4-mark._5Ffailed-v1-0-39a5dca6d594@collabora.com/)\n\n**Alloc changes for 7.5-rc1**\n\nDanilo Krummrich의 7.5-rc1 alloc pull은 ArrayVec·RingBuffer·Vec::{try_,}push_init()·Vec::from_raw_parts() debug 검증·alloc_scope() 등 약 1100줄을 tags/alloc-7.5-rc1로 공유했고, alloc-vec-7.5-rc1 태그는 DRM 트리와도 공유되었습니다.\n\n영향: Rust-for-Linux 커널 alloc API 확장은 신규 드라이버·drm-rust-next 코드가 고정 용량 컬렉션·in-place init·memalloc scope를 쓸 수 있게 하므로, toolchain 렌즈 독자는 RfL 7.5-rc1 바인딩 변경을 추적해야 합니다. Miguel 쪽 mainline 7.5-rc1 머지 일정과 RingBuffer·alloc_scope를 쓰는 최초 in-tree 사용자는 확인 필요합니다.\n\n> Add ArrayVec, a fixed-capacity vector with embedded storage and support for in-place construction and element initialization.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/05/1083)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "pd692x0 FW_UPLOAD_ERR_RW_ERROR v2 패치 스레드",
+      "url": "https://lore-kernel.gnuweeb.org/netdev/20261204211837.4039719-1-irogers@google.com/t/",
+      "note": "thread"
+    },
+    {
+      "title": "Kory Maincent net-next 수락 회신",
+      "url": "https://lists.openwall.net/netdev/2026/12/04/695",
+      "note": "thread"
+    },
+    {
+      "title": "usbio URB resubmit 수정",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/3129",
+      "note": "thread"
+    },
+    {
+      "title": "usbio maxpacket 검증 패치",
+      "url": "https://patchew.org/linux/20261204205138.874599-1-elkin@google.com/20261204205138.874599-3-elkin@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr out-of-sync unmap 시리즈 커버",
+      "url": "https://patchew.org/linux/20261204-b4-mark._5Ffailed-v1-0-39a5dca6d594@collabora.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr pt_out_of_sync·unmap 분기",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/3494",
+      "note": "thread"
+    },
+    {
+      "title": "TLMI MKDEV randconfig 빌드 오류",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/05/669",
+      "note": "thread"
+    },
+    {
+      "title": "TLMI 원 패치 MKDEV 사용",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/04/212",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr 2MB unmap drm-rust-next 적용",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/05/831",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr 2MB partial unmap 시리즈 설명",
+      "url": "https://patchew.org/linux/20261117-tyr-remap-2mb-v1-0-2a8efd4c8180@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Alloc changes for 7.5-rc1 pull",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/05/1083",
+      "note": "thread"
+    },
+    {
+      "title": "alloc-vec-7.5-rc1 DRM 트리 공유",
+      "url": "https://lkml.iu.edu/2612.0/14763.html",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-05T18:16:52.707Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

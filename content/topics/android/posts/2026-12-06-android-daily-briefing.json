@@ -1,0 +1,148 @@
+{
+  "id": "2026-12-06-android-daily-briefing",
+  "topic": "android",
+  "title": "2026-12-06 REFCOUNT KUnit — Android 커널",
+  "headline": "GKI defconfig에 REFCOUNT KUnit 동기화가 신규 반영됐고, x86 strict IOMMU·SELinux·ashmem·pKVM IOMMU 수정은 검증을 이어가야 합니다.",
+  "date": "2026-12-06",
+  "summary": "이번 dossier에서 신규로 보이는 변경은 gki_defconfig의 REFCOUNT_INTERRUPT_KUNIT_TEST 활성화이며, 나머지 대부분은 seenBefore로 재수집된 항목입니다. 회귀·보안 담당자는 하이라이트의 원문 링크로 영향 범위를 다시 확인하는 것이 좋습니다.",
+  "tags": [
+    "안드로이드",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "x86 GKI 기본 IOMMU strict 전환",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "x86 GKI·ChromeOS/Android on x86 드라이버 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/ad2eef884a7088ce5d0feaf97c9427c31d3cc51b",
+      "if": "x86 GKI 또는 Chromebook 클래스 디바이스의 IOMMU·DMA 경로를 담당한다면",
+      "do": "lazy에서 strict로 바뀐 기본 동작에서 드라이버·벤치 회귀를 돌리고 필요 시 iommu.strict=0 또는 sysfs로 lazy 복구 가능 여부를 확인하세요.",
+      "verify": "커밋 인용문의 rogue DMA 보호 및 arm64 GKI와의 정렬 설명을 원문에서 대조하세요."
+    },
+    {
+      "title": "selinux-pr-20261015 android-mainline 머지",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "sepolicy·보안·ACK 리베이스 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/500467cd05471eb8fff865a013ff995efc01db9e",
+      "if": "커스텀 SELinux 정책 로드나 selinuxfs 접근을 검증한다면",
+      "do": "mainline 동기화 브랜치에서 로드 타임 정책 검증 강화와 status·policy inode 불변 동작을 부팅·회귀 테스트하세요.",
+      "verify": "331eadd85f14 changelog의 load time validation·immutable policy 설명을 원문에서 확인하세요."
+    },
+    {
+      "title": "ashmem vmfile mmap_prepare 제거",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ashmem 사용자·보안 연구·GKI 런타임 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/08a3efe1ff960a381689797f790dda3070ffe70f",
+      "if": "panic_on_warn=1 환경에서 /dev/ashmem mmap·remap을 다룬다면",
+      "do": ".mmap_prepare를 NULL로 지운 패치가 들어간 커널로 mmap 후 remap_file_pages 경로를 재현 테스트하세요.",
+      "verify": "mmap과 mmap_prepare 동시 설정 시 WARN 및 panic_on_warn 인용문을 원문에서 확인하세요."
+    },
+    {
+      "title": "pKVM arm-smmu-v3-kvm deadlock 회귀 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "pKVM·arm-smmu-v3 KVM 하이퍼바이저/벤더 IOMMU 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/987efb7223709d9f5adb68c04824dc8191267fe1",
+      "if": "Bug 523412590 관련 다중 IOMMU per domain attach·detach를 추적한다면",
+      "do": "android16-6.12의 hyp_alloc 락 밖 이동(987efb72)과 init_lock 분리(f2ee2df17ff5)가 벤더 트리에 함께 반영됐는지 점검하세요.",
+      "verify": "allocator 경로의 lock order inversion 인용문을 두 커밋 원문에서 각각 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**ANDROID: gki_defconfig: enable REFCOUNT_INTERRUPT_KUNIT_TEST**\n\nupstream이 refcount interrupt KUnit 테스트를 별도 Kconfig(CONFIG_REFCOUNT_INTERRUPT_KUNIT_TEST)로 분리한 뒤, GKI defconfig에서 해당 옵션을 켭니다.\n\n영향: ACK CI/KUnit에서 기존에 돌리던 refcount_interrupt_test 모듈이 빌드에서 빠지지 않게 하는 defconfig 동기화로 보이나, dossier에서 해당 인용 검증이 완료되지 않아 세부 근거는 원문 확인이 필요합니다.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/83c0e0cc2b172d5dde4d7d7f6259edd30e8748b3)\n\n**Merge sched-core-2026-10-18 into android-mainline**\n\nandroid-mainline에 sched-core-2026-10-18 태그(약 64커밋)를 머지해 PREEMPT_DYNAMIC 단순화, fair/RT/EAS(steal governor)·cpufreq·NUMA·proxy execution 등 스케줄러 코어 업데이트를 가져옵니다.\n\n영향: v7.4-rc1 방향 ACK에 스케줄러·EAS 변경이 들어와 vendor 리베이스 시 성능·안정성 회귀 점검이 필요합니다. GKI defconfig에서 steal governor 등 신규 옵션 기본 활성 여부는 별도 defconfig diff 확인이 필요합니다.\n\n> Merge cb95904b470d (\"Merge tag 'sched-core-2026-10-18' of git://git.kernel.org/pub/scm/linux/kernel/git/tip/tip\") into android-mainline\n\nSteps on the way to v7.4-rc1\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/3a0360b70c6417cce6804008c11eb2fec57b54b3)\n\n**머지 태그의 EAS steal governor**\n\nsched-core 태그 changelog에 steal_governor 등 에너지 인지 스케줄링 갱신이 정리되어 있습니다.\n\n영향: mainline 동기화 담당은 EAS·스케줄링 회귀 범위를 upstream 태그 기준으로 재정렬해야 합니다.\n\n> Energy-aware scheduling updates:\n\n   - Implement the steal_governor, introduce preferred CPUs and steal-driven vCPU backoff (Shrikant Hegde)\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/cb95904b470d2d347012d5e360303cf478ca5362)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ANDROID: gki_defconfig: Build with DPM watchdog",
+      "url": "https://android.googlesource.com/kernel/common/+/866c7b3e681dfe0aa213fb8d3562d383fabe24fd",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: GKI: x86: Enable strict IOMMU mode by default",
+      "url": "https://android.googlesource.com/kernel/common/+/ad2eef884a7088ce5d0feaf97c9427c31d3cc51b",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: iommu/arm-smmu-v3-kvm: Alloc and free domain_iommu_node unlocked",
+      "url": "https://android.googlesource.com/kernel/common/+/987efb7223709d9f5adb68c04824dc8191267fe1",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: iommu/arm-smmu-v3-kvm: Separate domain init from list/IOMMU locks",
+      "url": "https://android.googlesource.com/kernel/common/+/f2ee2df17ff5d1cd24ecd76d154b644e92711074",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: add __rust_helper to ashmem helpers",
+      "url": "https://android.googlesource.com/kernel/common/+/92912f85648daaffa592b05f3f0e372b15033e7c",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: ashmem: avoid overflow when summing unpinned page counts",
+      "url": "https://android.googlesource.com/kernel/common/+/95156276348a48af839866ac2abaf0008028e775",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: ashmem: clear .mmap_prepare in vmfile fops",
+      "url": "https://android.googlesource.com/kernel/common/+/08a3efe1ff960a381689797f790dda3070ffe70f",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: ashmem: Read the pin argument for GET_PIN_STATUS",
+      "url": "https://android.googlesource.com/kernel/common/+/cc1c7ff323bdef240dc430508616414a9d65a91a",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: gki_defconfig: enable REFCOUNT_INTERRUPT_KUNIT_TEST",
+      "url": "https://android.googlesource.com/kernel/common/+/83c0e0cc2b172d5dde4d7d7f6259edd30e8748b3",
+      "note": "commit"
+    },
+    {
+      "title": "Merge sched-core-2026-10-18 into android-mainline",
+      "url": "https://android.googlesource.com/kernel/common/+/3a0360b70c6417cce6804008c11eb2fec57b54b3",
+      "note": "commit"
+    },
+    {
+      "title": "sched-core-2026-10-18 tag changelog (steal governor)",
+      "url": "https://android.googlesource.com/kernel/common/+/cb95904b470d2d347012d5e360303cf478ca5362",
+      "note": "changelog"
+    },
+    {
+      "title": "Merge selinux-pr-20261015 into android-mainline",
+      "url": "https://android.googlesource.com/kernel/common/+/500467cd05471eb8fff865a013ff995efc01db9e",
+      "note": "commit"
+    },
+    {
+      "title": "selinux-pr-20261015 policy validation changelog",
+      "url": "https://android.googlesource.com/kernel/common/+/331eadd85f14bac85663c14c99228f6dedf64d87",
+      "note": "changelog"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-05T18:03:43.182Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/android-newsletter-from-dossier-ko.md"
+  }
+}
