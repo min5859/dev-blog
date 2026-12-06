@@ -1,0 +1,106 @@
+{
+  "id": "2026-12-07-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-07 터널 GSO·RT락 — Perf·RT",
+  "headline": "터널·BPF LWT GSO 고정 ID 회귀 수정, arm64 BPF JIT 동기화 지연, PXA27x·gpio-mvebu PREEMPT_RT 락 경로가 메일리스트에서 이어졌습니다.",
+  "date": "2026-12-07",
+  "summary": "net-next TCP fixed-ID 플래그 정렬과 usb-next·gpio-mvebu PREEMPT_RT 락 수정이 RT·임베디드 안정성 이슈로 논의됩니다. bpf-next arm64 JIT instruction sync 지연은 저지연 eBPF 로드 비용과 맞닿습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "성능"
+  ],
+  "highlights": [
+    {
+      "title": "net: keep the TCP fixed-ID flags on the header they describe",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "BPF LWT encapsulation·터널 포워딩·xfrm/GSO 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261206165742.2696132-1-julius@bairaktaris.de/",
+      "if": "GRO 병합 TCP가 IPIP/GRE/VXLAN/ESP 터널과 BPF LWT 포워딩을 함께 쓴다면",
+      "do": "net-next v6 시리즈의 SKB_GSO_TCP_FIXEDID/OUTER 분리와 터널 경계 플래그 이동을 자체 selftest·스테이징에서 재현해 보세요",
+      "verify": "스레드 원문과 3271f19bf7b9 이후 회귀 설명을 읽고 머지 전 ESP·VXLAN 케이스 통과 여부를 확인하세요"
+    },
+    {
+      "title": "usb: gadget: pxa27x_udc: fix request completion locking on PREEMPT_RT",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "USB gadget UDC·PREEMPT_RT 임베디드 플랫폼 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261205232247.38270-1-xinsheng.zhu.ny@gmail.com/",
+      "if": "PXA27x gadget UDC를 PREEMPT_RT 제품 스택에 올릴 계획이라면",
+      "do": "usb-next v4의 ep->lock 해제 후 giveback 패턴과 req_done() 진입 시 lock 보유 계약을 코드 리뷰와 RT 빌드에서 따라가 보세요",
+      "verify": "linux-rt-devel v4 스레드에서 PREEMPT_RT spinlock·IRQ-off 논의와 v3 대체 내용을 원문으로 확인하세요"
+    },
+    {
+      "title": "bpf, arm64: Defer JIT instruction sync",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "arm64 BPF JIT·struct_ops·프로그램 로드 경로 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/190c80959b4e35c8eadaa06dd0ed199c9500ebb4.1796545068.git.xukuohai@huawei.com/",
+      "if": "arm64 RT 호스트에서 다중 서브프로그램·struct_ops 로드 지연이 문제라면",
+      "do": "bpf-next 6패치 시리즈의 bpf_arch_text_copy_nosync()·bpf_arch_text_synchronize() 경로를 로드 벤치와 함께 검토하세요",
+      "verify": "커버 레터의 서브프로그램별 sync 중복 설명과 Sashiko의 마이그레이션·ISB 질문이 어떻게 정리됐는지 스레드를 확인하세요"
+    },
+    {
+      "title": "gpio: mvebu: resume, PREEMPT_RT and PWM fixes",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "gpio-mvebu·Armada PREEMPT_RT·suspend/resume 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261206092341.951083-1-rosenp@gmail.com/",
+      "if": "Marvell Armada에서 PREEMPT_RT와 suspend/resume·PWM GPIO를 같이 쓴다면",
+      "do": "v3의 raw-locked regmap·resume 마스크·PWM GPIO 요청 경로를 PROVE_LOCKING·RT 설정으로 빌드해 보세요",
+      "verify": "스레드의 하드웨어 미테스트 문구와 PREEMPT_RT+PROVE_LOCKING만 확인됐다는 점을 원문에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: keep the TCP fixed-ID flags on the header they describe**\n\nnet-next v6 3패치 시리즈는 SKB_GSO_TCP_FIXEDID를 다시 가장 안쪽 IPv4 헤더에 대응시키고 SKB_GSO_TCP_FIXEDID_OUTER를 도입하며, iptunnel/BPF LWT encapsulation·decapsulation과 xfrm_output() GSO 경로가 터널 경계를 넘을 때 플래그를 옮기도록 수정합니다.\n\n영향: GRO 병합 TCP가 IPIP/GRE/VXLAN/ESP 터널을 거치며 BPF LWT로 포워딩되면 잘못된 IPv4 ID 세그멘테이션으로 연결성·측정·저지연 경로 품질이 깨질 수 있어, eBPF 터널·GSO 조합을 운영하는 팀에 직접 영향을 줍니다.\n\n> None does, and a TCP stream that GRO merged and that crosses a tunnel boundary is segmented with the fixed-ID state of the wrong header.\n\n[원문 확인](https://lore.kernel.org/bpf/20261206165742.2696132-1-julius@bairaktaris.de/)\n\n**usb: gadget: pxa27x_udc: fix request completion locking on PREEMPT_RT**\n\nusb-next v4는 req_done()에서 IRQ를 끈 채 usb_gadget_giveback_request()를 호출하던 방식을 dummy-hcd/usbip와 같이 ep->lock을 일시 해제한 뒤 giveback하고 다시 잡는 패턴으로 바꾸며, EP0 경로와 pxa_ep_dequeue()까지 ep->lock 계약을 정리합니다.\n\n영향: PXA27x gadget UDC를 PREEMPT_RT 제품에 쓰는 경우 슬립 가능 spinlock을 IRQ-off 상태에서 잡으면 데드락·우선순위 역전이 날 수 있어, RT 스택의 USB gadget giveback 락 정렬 사례로 추적할 가치가 있습니다.\n\n> spinlocks, which become sleeping locks on PREEMPT_RT and cannot be acquired with interrupts disabled.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261205232247.38270-1-xinsheng.zhu.ny@gmail.com/)\n\nPXA27x UDC와 PREEMPT_RT 실기 테스트·usb-next 머지 일정은 확인되지 않았습니다. flowtable IPIP/IP6IP6 decapsulation용 별도 netfilter 수정은 이 TCP 시리즈 밖 이슈로 남아 있습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**bpf, arm64: Defer JIT instruction sync**\n\nbpf-next 6패치 시리즈는 arm64에서 서브프로그·트램폴린 JIT마다 발생하던 instruction sync IPI를 로드 종료 시 한 번으로 미루고, arm64 JIT는 bpf_arch_text_copy_nosync()와 bpf_arch_text_synchronize()를 구현합니다.\n\n영향: arm64에서 BPF 프로그램 로드·struct_ops 트램폴린 생성 시 전 CPU IPI 동기화가 반복되면 지연 시간과 CPU 간섭이 커져 저지연·RT 호스트의 eBPF 배포 비용에 영향을 줍니다.\n\n> Override bpf_arch_text_copy_nosync() and bpf_arch_text_synchronize() on arm64 to enable deferred instruction sync for JIT.\n\n[원문 확인](https://lore.kernel.org/bpf/190c80959b4e35c8eadaa06dd0ed199c9500ebb4.1796545068.git.xukuohai@huawei.com/)\n\nSashiko 리뷰는 bpf_arch_text_synchronize()가 태스크 마이그레이션 뒤 호출 CPU에서 ISB 없이 끝날 수 있는지 질문했으며, 작성자 응답·머지 전 검증 범위는 확인되지 않았습니다.\n\n**gpio: mvebu: resume, PREEMPT_RT and PWM fixes**\n\nv3 5패치 시리즈는 Armada 7K/8K에서 syscon spinlock 대신 raw-locked regmap을 쓰게 하고, resume 시 IRQ mask 복원 레이스·조기 resume에서의 재마스킹·PWM GPIO 요청 시 spinlock 아래 슬립 가능 호출을 고칩니다.\n\n영향: Marvell Armada 보드에서 PREEMPT_RT와 suspend/resume을 함께 쓰면 GPIO irqchip·PWM 경로에서 sleeping-while-atomic과 마스크 유실로 RT IRQ 지연이나 라인 상태 오류가 날 수 있습니다.\n\n> None of them has been tested on hardware yet.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261206092341.951083-1-rosenp@gmail.com/)\n\nPREEMPT_RT + PROVE_LOCKING 빌드만 확인됐고 실제 Armada 하드웨어 검증 일정은 불명합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "usb: gadget: pxa27x_udc: fix request completion locking on PREEMPT_RT",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261205232247.38270-1-xinsheng.zhu.ny@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: keep the TCP fixed-ID flags on the header they describe",
+      "url": "https://lore.kernel.org/bpf/20261206165742.2696132-1-julius@bairaktaris.de/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf, arm64: Defer JIT instruction sync",
+      "url": "https://lore.kernel.org/bpf/190c80959b4e35c8eadaa06dd0ed199c9500ebb4.1796545068.git.xukuohai@huawei.com/",
+      "note": "thread"
+    },
+    {
+      "title": "gpio: mvebu: resume, PREEMPT_RT and PWM fixes",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261206092341.951083-1-rosenp@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-06T18:24:13.671Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

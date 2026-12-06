@@ -1,0 +1,113 @@
+{
+  "id": "2026-12-07-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-07 Nouveau head readback — Linux GPU·AI 렌즈",
+  "headline": "dispnv50가 펌웨어에서 넘긴 head 타이밍을 readback하고, AMDGPU·MSM teardown 누수와 Nouveau KUnit 안전망이 dri-devel에서 이어집니다.",
+  "date": "2026-12-07",
+  "summary": "Nouveau dispnv50 v5는 NVIF head state로 inherited 디스플레이 모드를 복원하고 Volta–Ada usage bounds를 초기화합니다. AMDGPU XCP·UALink kobject release 대기, MSM a6xx GMU MMU 정리, dispnv50 head KUnit이 회귀 신호를 줄입니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "drm/nouveau/dispnv50: inherited firmware head mode timings",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "drm/nouveau·dispnv50·NVIF 인터페이스 유지보수",
+      "verifyLink": "https://patchew.org/linux/20261206180008.3847-1-muniquefeitoz4@gmail.com/",
+      "if": "펌웨어 hand-off 직후 첫 userspace commit 전 dotclock·mode가 0이거나 cursor·LUT·타임스탬핑이 어긋난다면",
+      "do": "NVIF_HEAD_V0_STATE·nvif_head_state() 확장과 probe 시 mode_blob·vblank·head atom 재구성 경로를 패치 v5 기준으로 추적하세요",
+      "verify": "v5 커버의 CLK_25/28·interlaced·HEAD_SET_HEAD_USAGE_BOUNDS 변경과 readback 실패 시 OR 해제 동작을 Patchew 원문에서 확인하세요"
+    },
+    {
+      "title": "drm/amdgpu: xcp·ualink sysfs kobject release 대기",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/amdgpu XCP·UALink·sysfs teardown 담당",
+      "verifyLink": "https://patchew.org/linux/20261206172242.3911853-1-irogers@google.com/",
+      "if": "CONFIG_DEBUG_KOBJECT_RELEASE 등에서 XCP·UALink sysfs teardown 중 use-after-free나 WARN이 보인다면",
+      "do": "completion 기반 release 콜백과 driver-core 45eeed1f8094 요구에 맞춘 teardown·에러 unwind 대기 패턴을 시리즈와 함께 검토하세요",
+      "verify": "Danilo가 권한 v7.5-rc1 이후 drm-next 경로와 LPC 자료의 kobject release 의무 초기화 배경을 링크에서 대조하세요"
+    },
+    {
+      "title": "drm/msm/a6xx: GMU VM 생성 실패 시 MMU 정리",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/msm·Adreno a6xx GMU·IOMMU 초기화 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261206163209.3626174-1-haoxiang_li2024@163.com/raw",
+      "if": "a6xx GMU probe에서 msm_gem_vm_create() 실패 후 재시도·언바인드 시 IOMMU domain이 남는다면",
+      "do": "실패 경로에서 MMU domain detach·destroy 호출이 ccac7ce373c1 리팩터 이후 누수를 막는지 패치 diff를 따라가세요",
+      "verify": "인용된 leak 경로 설명과 Fixes 라인을 lore raw 스레드에서 확인하세요"
+    },
+    {
+      "title": "drm/nouveau: dispnv50 head helper KUnit",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "drm/nouveau 디스플레이·KUnit·CI 담당",
+      "verifyLink": "https://patchew.org/linux/20261206162110.136454-1-muniquefeitoz4@gmail.com/",
+      "if": "inherited mode readback가 head 검증 로직을 바꾸는 동안 리그레션을 조기에 잡고 싶다면",
+      "do": "CONFIG_DRM_NOUVEAU_KUNIT_TEST와 nv50_head_atomic_check_mode·view·gt215_pll_calc 스위트 및 nouveau_*_kunit 명명을 v5 시리즈 기준으로 로컬에서 돌려보세요",
+      "verify": "style.rst에 맞춘 suite·모듈 명 변경과 테스트 범위 설명을 Patchew v4·v5 cover에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/amdgpu: Wait for xcp and ualink sysfs kobject release on teardown**\n\nIan Rogers 2패치가 driver-core-next의 kobj_type::release 초기화 요구(45eeed1f8094)에 맞춰 xcp·ualink sysfs kobject에 completion 기반 release 콜백을 두고 teardown·에러 unwind에서 완료를 기다리며, xcp sysfs fini는 xcp->valid 대신 kobj.state_in_sysfs를 사용합니다.\n\n영향: CONFIG_DEBUG_KOBJECT_RELEASE 등에서 enclosing struct가 release 전에 free되면 use-after-free·WARN이 나므로 AMDGPU XCP·UALink sysfs와 driver-core kobject 정책 변경을 함께 따라가는 엔지니어에게 필수입니다.\n\n> This two-patch series resolves those FIXME sites:\n>   1. amdgpu_xcp: add completion-based release callbacks for\n>      xcp_cfg_res_sysfs_ktype and xcp_sysfs_ktype, wait on teardown and\n>      error unwind\n\n[원문 확인](https://patchew.org/linux/20261206172242.3911853-1-irogers@google.com/)\n\n> omitting mandatory struct members—such as a kobject's release callback—may result in silent memory leaks or deferred runtime panics.\n\n[원문 확인](https://lpc.events/event/20/contributions/2392/)\n\n머지 타깃은 v7.5-rc1 이후 drm-next 경로가 권고되었으며, v7.5-rc1에 45eeed1f8094 반영 후 drm-next 머지 일정은 확인이 필요합니다. 런타임 하드웨어 검증 없이 allmodconfig 빌드만 된 상태인지도 확인이 필요합니다.\n\n**drm/msm/a6xx: Clean up the GMU MMU if VM creation fails**\n\na6xx_gmu_memory_probe()에서 msm_gem_vm_create() 실패 시 MMU domain detach·destroy를 호출해, ccac7ce373c1 리팩터 이후 남던 MMU·domain 누수를 막습니다.\n\n영향: GMU probe 초기 VM 생성 실패는 재시도·언바인드 경로에서 IOMMU domain이 장치에 남아 Adreno a6xx bring-up·테스트에서 간헐적 리소스 고갈을 일으킬 수 있습니다.\n\n> If msm_gem_vm_create() fails, the caller still owns\n> the MMU. Returning immediately leaks the MMU and leaves its domain\n> attached to the device.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261206163209.3626174-1-haoxiang_li2024@163.com/raw)\n\n리뷰·Tested-by·stable Cc 여부와 Freedreno CI 또는 실제 GMU 보드에서 probe 실패 주입 테스트 계획은 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/nouveau/dispnv50: read back inherited firmware head mode timings**\n\nv5 2패치가 NVIF_HEAD_V0_STATE·nvif_head_state()로 하드웨어 head 타이밍·픽셀 클럭·인터레이스·동기·픽셀 depth를 노출하고, probe 시 dispnv50가 이를 CRTC mode_blob·vblank·head atom으로 재구성하며 Volta–Ada에서 HEAD_SET_HEAD_USAGE_BOUNDS를 init 시 프로그램합니다.\n\n영향: 펌웨어가 활성 출력을 넘긴 뒤 첫 userspace commit 전 dotclock·mode가 0인 상태는 inherited display·cursor/LUT·타임스탬핑 버그로 이어지므로 Nouveau KMS·dispnv50 유지보수자는 NVIF ABI 확장과 probe 실패 시 OR 해제 경로를 추적해야 합니다.\n\n> Changes in v5:\n> - Handle CLK_25/CLK_28 presets via nvkm_head_clk_hz() on nv50 and gf119, returning 0 Hz for inactive heads (htotal/vtotal == 0).\n\n[원문 확인](https://patchew.org/linux/20261206180008.3847-1-muniquefeitoz4@gmail.com/)\n\n> If the readout fails, don't mark the head active and release the OR that was inherited, instead of leaving an enabled CRTC without a mode blob.\n\n[원문 확인](https://patchew.org/linux/20261206180008.3847-1-muniquefeitoz4@gmail.com/20261206180008.3847-3-muniquefeitoz4@gmail.com/)\n\ngb202 등에서 미디코딩 PIXEL_DEPTH가 여전히 depth=18 fallback인지, 머지 타깃 트리(drm-next)와 GSP/Blackwell 실기 검증 범위는 리뷰에서 확인이 필요합니다.\n\n**drm/nouveau: add KUnit tests for dispnv50 head helpers**\n\nMunique Feitoza 시리즈 v5가 CONFIG_DRM_NOUVEAU_KUNIT_TEST와 nv50_head_atomic_check_mode/view·gt215_pll_calc KUnit 스위트를 추가하고, v4 이후 모듈명 nouveau_*_kunit·suite underscore 명명을 style.rst에 맞게 정리합니다.\n\n영향: 위 dispnv50 inherited mode readback 패치가 head 검증 로직을 건드리므로, KUnit으로 mode/view·PLL 계산을 고정하면 리그레션을 조기에 잡을 수 있어 Nouveau 디스플레이 개발자에게 직접적인 안전망입니다.\n\n> Add CONFIG_DRM_NOUVEAU_KUNIT_TEST and initial KUnit test suite for\n> dispnv50 head mode and view calculations (nv50_head_atomic_check_mode()\n> and nv50_head_atomic_check_view()).\n\n[원문 확인](https://patchew.org/linux/20261206162110.136454-1-muniquefeitoz4@gmail.com/)\n\nreadback 시리즈와 KUnit 시리즈의 공동 리뷰·적용 순서와 drm-ci 또는 nouveau 전용 KUnit job 등록 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/nouveau/dispnv50 inherited head mode timings v5 cover",
+      "url": "https://patchew.org/linux/20261206180008.3847-1-muniquefeitoz4@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/nouveau/dispnv50 readback 실패 시 OR release",
+      "url": "https://patchew.org/linux/20261206180008.3847-1-muniquefeitoz4@gmail.com/20261206180008.3847-3-muniquefeitoz4@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amdgpu xcp·ualink kobject release 시리즈",
+      "url": "https://patchew.org/linux/20261206172242.3911853-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "LPC kobject 명시 초기화 발표",
+      "url": "https://lpc.events/event/20/contributions/2392/",
+      "note": "article"
+    },
+    {
+      "title": "drm/msm/a6xx GMU MMU cleanup on VM failure",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261206163209.3626174-1-haoxiang_li2024@163.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "drm/nouveau dispnv50 head KUnit v5",
+      "url": "https://patchew.org/linux/20261206162110.136454-1-muniquefeitoz4@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-06T18:27:19.276Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
