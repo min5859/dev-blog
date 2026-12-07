@@ -1,0 +1,120 @@
+{
+  "id": "2026-12-08-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-08 SCTP·DRM GEM — 커널 툴체인",
+  "headline": "Clang allyesconfig 경고가 SCTP sysctl 스택 유출·Rust DRM GEM 타입 혼동을 드러냈고, net·llvm·RfL 패치가 리뷰·검증 단계에 있습니다.",
+  "date": "2026-12-08",
+  "summary": "SCTP 커스텀 sysctl과 Rust DRM GEM lookup, Tyr AS 타임아웃 폴링, pd692x0 fw_upload 반환값, Nova VramRegion, pin-init new_bound가 toolchain 관점에서 묶입니다. net 트리·drm-rust-next 머지 일정은 아직 확인이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "LLVM",
+    "Rust-for-Linux"
+  ],
+  "highlights": [
+    {
+      "title": "sctp: Fix uninitialized new_value in custom sysctl handlers",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "LLVM=1 W=1 빌드·SCTP/net sysctl·stable 백포트 검토 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/llvm/20261207180053.227964-1-irogers@google.com/raw",
+      "if": "LLVM=1 W=1 allyesconfig에서 SCTP sysctl을 쓰거나 CONFIG_INIT_STACK_NONE 배포를 검토한다면",
+      "do": "Ian Rogers [PATCH net v3]의 proc_dointvec_minmax·READ_ONCE/WRITE_ONCE 수정 경로를 따라 stable 백포트 범위를 점검하세요",
+      "verify": "QEMU 재현(빈 auth_enable 쓰기)과 lore 원문 스레드를 열어 net 머지 일정을 확인하세요"
+    },
+    {
+      "title": "rust: drm: gem: validate the object type when looking up a handle",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Rust-for-Linux·drm/gem·Rust GPU 드라이버(Tyr 등) 바인딩 유지보수",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/llvm/20261207-emailbox-review-0006-v1-1-71ac62a864d7@gmail.com/raw",
+      "if": "Rust DRM GEM abstraction 이후 lookup_handle() 호출 경로를 도입·백포트한다면",
+      "do": "free 콜백 일치 검사(is_valid_object)와 Fixes: c284d3e42338 범위를 backport 체크리스트에 넣으세요",
+      "verify": "LLVM kbuild·CLIPPY=1로 rust/kernel·tyr 빌드 로그와 스레드 원문을 대조하세요"
+    },
+    {
+      "title": "drm/tyr: stop polling AS slots after a command timeout",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "Rust Tyr/drm GPU·llvm@lists.linux.dev 검증 워크플로 추적자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/llvm/20261207-emailbox-review-0008-v1-1-2c9eff3e39ca@gmail.com/raw",
+      "if": "Tyr AS 명령 타임아웃 뒤 10ms 폴링이 반복되는 증상을 디버깅한다면",
+      "do": "as_fault 비트맵으로 ETIMEDOUT 슬롯을 기억하고 이후 EIO로 즉시 실패하는 패치 동작을 코드 리뷰하세요",
+      "verify": "7.4-rc5에서 rustfmt·checkpatch·CLIPPY=1 kbuild만 확인됐으므로 실 Tyr 하드웨어 타임아웃은 별도 검증이 필요합니다"
+    },
+    {
+      "title": "net: pse-pd: pd692x0: Return FW_UPLOAD_ERR_RW_ERROR on I2C send failure",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "LLVM allyesconfig 빌드·net/pse-pd·fw_upload 프레임워크 유지보수",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/llvm/20261204211837.4039719-1-irogers@google.com/raw",
+      "if": "Clang -Wimplicit-int-enum-cast으로 PoE 펌웨어 업로드 경로를 빌드한다면",
+      "do": "pd692x0_fw_reset()/pd692x0_fw_write() I2C 실패 시 FW_UPLOAD_ERR_RW_ERROR 통일 변경을 netdev 리뷰 스레드에서 따라가세요",
+      "verify": "Kory Maincent Reviewed-by 회신과 패치 본문을 읽고 net-next 머지 일정·하드웨어 런타임 검증 부재를 인지하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**sctp: Fix uninitialized new_value in custom sysctl handlers**\n\nIan Rogers [PATCH net v3]는 SCTP sysctl 커스텀 핸들러 다섯 곳에서 proc_dointvec()가 무시된 쓰기 후에도 초기화되지 않은 stack new_value를 적용하던 경로를 proc_dointvec_minmax()·READ_ONCE/WRITE_ONCE·조기 read 반환으로 고칩니다.\n\n영향: Clang -Wconditional-uninitialized(allyesconfig)로 드러난 클래스로, CONFIG_INIT_STACK_NONE에서는 sysctl 읽기 시 스택 유출이 날 수 있어 LLVM 경고 정책과 net/sctp 운영 담당이 같은 패치를 봐야 합니다. net 트리 머지 일정과 프로덕션 CONFIG_INIT_STACK_* 조합별 노출도는 확인이 필요합니다.\n\n> Discovered via Clang's -Wconditional-uninitialized on an x86_64 allyesconfig build\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261207180053.227964-1-irogers@google.com/raw)\n\n**rust: drm: gem: validate the object type when looking up a handle**\n\nShengqiang Zeng 패치는 drm_gem_object lookup 후 C shmem 헬퍼 객체를 Rust 드라이버 타입으로 잘못 캐스팅하지 않도록 free 콜백 일치 검사(is_valid_object)를 추가하고, 불일치 시 EINVAL과 put 처리합니다.\n\n영향: Rust DRM GEM 추상화 soundness 구멍을 막아 lookup_handle() 호출자와 GEM abstraction 이후 backport 범위를 함께 정해야 하며, 제출자는 LLVM kbuild·CLIPPY=1로 rust/kernel·tyr 빌드를 검증했습니다. mainline 또는 drm-rust-next 머지 시점은 확인이 필요합니다.\n\n> Looking up such a handle and converting it to the driver's Rust object type interprets memory beyond the C allocation as Rust fields.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261207-emailbox-review-0006-v1-1-71ac62a864d7@gmail.com/raw)\n\n**drm/tyr: stop polling AS slots after a command timeout**\n\n패치는 Tyr address space에서 AS 명령 타임아웃(ETIMEDOUT) 후에도 10ms 폴링이 반복되던 문제를 as_fault 비트맵으로 기록하고, 이후 동일 슬롯 대기는 EIO로 즉시 실패하게 합니다.\n\n영향: Rust Tyr 드라이버 오류 처리 회귀를 줄이려는 변경이며, 검증은 컴파일·정적 검사 수준이라 실 하드웨어 타임아웃·리셋 없는 슬롯 장기 복구는 아직 열린 질문으로 보입니다.\n\n> Remember slots whose readiness poll returned ETIMEDOUT and return EIO for subsequent waits on those slots.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261207-emailbox-review-0008-v1-1-2c9eff3e39ca@gmail.com/raw)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: pse-pd: pd692x0: Return FW_UPLOAD_ERR_RW_ERROR on I2C send failure**\n\nBootlin Kory Maincent가 Ian Rogers [PATCH net-next v2]에 Reviewed-by를 달았습니다. 패치는 pd692x0_fw_reset()/pd692x0_fw_write()의 I2C 전송 실패 두 경로가 errno를 enum에 그대로 넣던 반환을 FW_UPLOAD_ERR_RW_ERROR로 통일합니다.\n\n영향: Clang -Wimplicit-int-enum-cast 수정이 netdev 리뷰를 통과 중이며 fw_upload sysfs가 read-write-error를 보고하게 합니다. PD692x0 하드웨어 런타임 검증은 없고 컴파일 테스트만입니다.\n\n> Found with Clang's -Wimplicit-int-enum-cast on an x86_64 allyesconfig build\n\n[원문 확인](https://lore-kernel.gnuweeb.org/llvm/20261204211837.4039719-1-irogers@google.com/raw)\n\n**gpu: nova-core: mm: add VramRegion**\n\nNova v7 시리즈 12/34 패치는 VramBlock 위에 바이트 범위를 빌려 쓰는 bounds-checked VramRegion 뷰와 subregion()을 추가해 BAR 매핑이 전체 VRAM을 덮지 않는 vGPU 통신 버퍼 등에 대응합니다.\n\n영향: Rust GPU 드라이버에서 수명·서브뷰를 타입으로 강제하는 메모리 모델 패턴이므로 API·unsafe 경계 변화를 미리 따라가야 합니다. 34패치 시리즈 머지 순서와 vGPU 런타임 검증 범위는 확인이 필요합니다.\n\n> Add VramRegion as a bounds-checked view that borrows its backing VramBlock.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/749c9e649d193ab786627c3cc1ae6d0de4c1295f.1796642647.git.alkumar@nvidia.com/raw)\n\n**rust: pin-init: internal: add `new_bound` helper**\n\nGary Guo 2패치 시리즈 선행 패치는 pin-init 프로시저 매크로 내부에서 lifetime bound를 parse_quote! 대신 LifetimeExt::new_bound()로 직접 구성하도록 바꿉니다.\n\n영향: pin-init 매크로 확장 경로의 컴파일 비용·유지보수성을 줄여 RfL pin-safe 초기화 코드 생성기를 추적하는 빌드·매크로 표면 변화입니다. 시리즈 2/2 및 rust-for-linux 머지 일정은 확인이 필요합니다.\n\n> save the print to token stream -> parsing round trip by just constructing the desired struct\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261207181653.1574957-1-gary@garyguo.net/raw)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "sctp: Fix uninitialized new_value in custom sysctl handlers",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261207180053.227964-1-irogers@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "rust: drm: gem: validate the object type when looking up a handle",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261207-emailbox-review-0006-v1-1-71ac62a864d7@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "pd692x0: Reviewed-by Kory Maincent",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/036b8e24-8183-4830-87f4-45ba1c54e194@bootlin.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "pd692x0: Return FW_UPLOAD_ERR_RW_ERROR on I2C send failure",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261204211837.4039719-1-irogers@google.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "gpu: nova-core: mm: add VramRegion",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/749c9e649d193ab786627c3cc1ae6d0de4c1295f.1796642647.git.alkumar@nvidia.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "rust: pin-init: internal: add new_bound helper",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261207181653.1574957-1-gary@garyguo.net/raw",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr: stop polling AS slots after a command timeout",
+      "url": "https://lore-kernel.gnuweeb.org/llvm/20261207-emailbox-review-0008-v1-1-2c9eff3e39ca@gmail.com/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-07T18:20:33.385Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

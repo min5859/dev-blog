@@ -1,0 +1,103 @@
+{
+  "id": "2026-12-08-android-daily-briefing",
+  "topic": "android",
+  "title": "2026-12-08 wrapfd KUnit 복구 — Android 커널",
+  "headline": "android16-6.12에서 KUnit이 SELinux 제약 없이 wrapfd 테스트 Wrap을 만들 수 있게 되며, skip했던 wrapfd_kunit이 다시 활성화됩니다.",
+  "date": "2026-12-08",
+  "summary": "Rust·C wrapfd와 Rust anon_inode 플러밍이 테스트 전용 anon_inode_getfile() 경로를 열어 Bug 590561996 맥락의 KUnit 실패를 피합니다. 생산 Wrap의 SELinux security context 요구는 유지된 채 ACK CI에서 wrapfd 커버리지가 복구됩니다.",
+  "tags": [
+    "안드로이드",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "wrapfd·Rust in-kernel·SELinux 정책 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/92ccf5c725b60393656f43cba54af1d4eb1cc172",
+      "if": "android16-6.12 ACK에서 Rust 기반 Wrap·KUnit 경로를 검증한다면",
+      "do": "anon_inode_getfile() 플러밍이 singleton anon inode 기반 Wrap 생성에 필요한지 코드와 SELinux 정책을 대조하세요.",
+      "verify": "KUnit kthread가 kernel security domain에서 기존 Wrap 생성이 거부되는지 아래 원문 커밋 설명을 확인하세요."
+    },
+    {
+      "title": "ANDROID: wrapfd: Allow creating wraps without security contexts",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "wrapfd·Android 16 6.12 ACK 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/a4e5d248e277d52b624cca19a06f7bac89b736db",
+      "if": "C wrapfd KUnit이 커널 도메인에서 wrap 생성 permission으로 실패한다면",
+      "do": "테스트 시 anon_inode_getfile() 사용 분기가 비테스트 경로의 anon_inode_create_getfile()만 유지하는지 diff를 확인하세요.",
+      "verify": "테스트용 Wrap이 security context 없이 생성되는지 커밋 인용과 로컬 KUnit 로그로 검증하세요."
+    },
+    {
+      "title": "ANDROID: rust_wrapfd: Allow creating wraps without security contexts",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "wrapfd Rust 드라이버·ACK CI/KUnit 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/15e1d29ab09a90295c5457c451f13f2a1ab02656",
+      "if": "Rust wrapfd 테스트가 SELinux permission 문제로 막힌다면",
+      "do": "anon_inode_create_getfile 대신 anon_inode_getfile로 테스트 Wrap을 만드는 변경이 Rust 드라이버에 반영됐는지 빌드하세요.",
+      "verify": "비테스트 코드가 여전히 security context 경로만 쓰는지는 커밋 메시지만으로는 diff 수준이 불명하니 원문을 직접 확인하세요."
+    },
+    {
+      "title": "Revert \"ANDROID: wrapfd_kunit: Skip tests requiring wrap creation\"",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "ACK 테스트 인프라·wrapfd 유지보수",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/30dfe50ed564f1d2248e9df067b639a477287fcc",
+      "if": "ACK CI에서 wrapfd KUnit skip으로 커버리지가 줄었다면",
+      "do": "anon_inode_getfile 기반 테스트 Wrap 생성이 머지된 뒤 skip revert를 받아 테스트를 다시 켜세요.",
+      "verify": "wrap 생성 테스트가 security context 없이 통과하는지 CI 또는 로컬 KUnit 결과를 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()**\n\nRust에서 anon_inode_getfile()을 호출할 수 있는 플러밍을 추가해 singleton anon inode 기반 Wrap 생성 경로를 지원합니다.\n\n영향: SELinux가 Wrap별 inode 정책을 요구하는 생산 경로와 달리 KUnit kthread(커널 보안 도메인)가 Wrap 테스트를 만들 수 있게 합니다.\n\n> KUnit tests run in the context of kthreads, which are in the kernel security domain, which is not allowed to create Wraps, per Android's SELinux policy.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/92ccf5c725b60393656f43cba54af1d4eb1cc172)\n\n**ANDROID: rust_wrapfd: Allow creating wraps without security contexts**\n\nRust wrapfd 테스트 경로에서 security context가 있는 anon_inode_create_getfile 대신 anon_inode_getfile로 Wrap을 생성합니다.\n\n영향: 생산 Wrap의 SELinux 제한은 유지하면서 KUnit이 permission 거부 없이 wrapfd 테스트를 실행할 수 있습니다.\n\n> use the anon_inode_getfile() function to create wraps for tests, to avoid running into issues with permissions to create them.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/15e1d29ab09a90295c5457c451f13f2a1ab02656)\n\n**ANDROID: wrapfd: Allow creating wraps without security contexts**\n\nC wrapfd에서도 테스트 시 anon_inode_getfile로 Wrap을 만들어 SELinux security context 없이 생성할 수 있게 합니다.\n\n영향: Rust와 동일한 Bug 590561996 맥락으로 wrapfd KUnit이 커널 도메인 SELinux 제약에서 실패하지 않습니다.\n\n> the kernel security domain does not have permission to do so. So, use the anon_inode_getfile() function to create wraps for tests\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/a4e5d248e277d52b624cca19a06f7bac89b736db)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Revert \"ANDROID: wrapfd_kunit: Skip tests requiring wrap creation\"**\n\nwrap 생성이 필요해 skip했던 wrapfd_kunit 테스트 skip 커밋을 되돌려 테스트를 다시 활성화합니다.\n\n영향: 앞선 anon_inode_getfile 기반 테스트 Wrap 생성으로 CI에서 wrapfd KUnit 커버리지가 복구됩니다.\n\n> The tests no longer create wraps with security context, so this is no longer necessary.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/30dfe50ed564f1d2248e9df067b639a477287fcc)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()",
+      "url": "https://android.googlesource.com/kernel/common/+/92ccf5c725b60393656f43cba54af1d4eb1cc172",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust_wrapfd: Allow creating wraps without security contexts",
+      "url": "https://android.googlesource.com/kernel/common/+/15e1d29ab09a90295c5457c451f13f2a1ab02656",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: wrapfd: Allow creating wraps without security contexts",
+      "url": "https://android.googlesource.com/kernel/common/+/a4e5d248e277d52b624cca19a06f7bac89b736db",
+      "note": "commit"
+    },
+    {
+      "title": "Revert \"ANDROID: wrapfd_kunit: Skip tests requiring wrap creation\"",
+      "url": "https://android.googlesource.com/kernel/common/+/30dfe50ed564f1d2248e9df067b639a477287fcc",
+      "note": "commit"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-07T18:04:09.799Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/android-newsletter-from-dossier-ko.md"
+  }
+}

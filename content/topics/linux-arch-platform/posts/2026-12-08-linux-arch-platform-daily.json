@@ -1,0 +1,141 @@
+{
+  "id": "2026-12-08-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-08 N2 SPI NOR 회귀 — 아키·플랫폼",
+  "headline": "ODROID-N2+ SPI NOR 읽기 오류 DT 수정, arm64 sysreg·insn 정리, RISC-V V861 부팅, KVM CCA Realm 골격이 맞물립니다.",
+  "date": "2026-12-08",
+  "summary": "Meson 보드 SPI NOR FAST_READ 회귀가 데이터 무결성 이슈로 부각되었고, arm64는 sysreg 단일 출처·잘못된 인코딩 수정이 진행 중입니다. RISC-V sunxi V861은 시리얼 콘솔 부팅 수준이며 KVM CCA는 Realm 생성 인프라만 도입된 상태입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "arm64",
+    "RISC-V",
+    "플랫폼"
+  ],
+  "highlights": [
+    {
+      "title": "ODROID-N2 SPI NOR FAST_READ 회귀 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ODROID-N2/N2+ 및 Meson SPI NOR DT/드라이버 사용자",
+      "verifyLink": "https://patchew.org/linux/20261207-b4-n2-spi-nor-fast-read-v1-1-43ca235e658c@iav.lv/",
+      "if": "N2/N2+에서 SPI NOR·mtd-utils로 고주파 읽기를 쓰는 경우",
+      "do": "meson-g12b-odroid-n2.dtsi의 fast-read 패치 흐름을 따라 DT를 점검하고 스트레스 읽기로 검증하세요",
+      "verify": "111 MHz에서 블록 읽기 오류 보고와 FAST_READ 적용 후 성공 여부를 원문 스레드에서 확인하세요"
+    },
+    {
+      "title": "arm64 insn 잘못된 sysreg 인코딩 수정",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "arm64 insn·프로브·시스템 레지스터 도구 유지보수자",
+      "verifyLink": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215049.html",
+      "if": "동적 코드 생성·kprobes·insn 경로에서 MSR/MRS 인코딩을 다루는 경우",
+      "do": "for-next/sysreg 위 v2 시리즈 리베이스와 SP_EL2·SPSR 명명 수정을 추적하세요",
+      "verify": "SP_EL2 인코딩 오류 설명과 enum 통합 의도를 패치 본문에서 확인하세요"
+    },
+    {
+      "title": "arm64 sysreg TPIDR·SP·DAIF 생성 정리",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "arm64 코어·insn·프로브 유지보수자",
+      "verifyLink": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215048.html",
+      "if": "insn·프로브·KVM이 sysreg 매크로와 생성 헤더를 공유하는 작업을 하는 경우",
+      "do": "수동 SYS_* 제거와 누락 인코딩 추가 패치를 for-next/sysreg 계열과 함께 보세요",
+      "verify": "DAIF·SP_EL0 추가 준비 문구와 후속 커밋 소비 방식은 cover letter만 언급되어 있으니 확인이 필요합니다"
+    },
+    {
+      "title": "RISC-V Allwinner V861·Avaota F2 초기 bring-up",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "RISC-V sunxi/Allwinner 플랫폼 및 보드 포터",
+      "verifyLink": "https://patchew.org/linux/20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn/",
+      "if": "카메라 SoC 계열 sunxi RISC-V 보드 포팅을 검토하는 경우",
+      "do": "CCU·RTC·DT v2와 DRAM 클록 update bit 수정을 적용 순서와 함께 따라가세요",
+      "verify": "실측은 Avaota F2 한정이며 pinctrl 별도 시리즈 머지 순서 영향은 아직 불명확합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**arm64: dts: amlogic: meson-g12b-odroid-n2: use FAST_READ for the SPI NOR**\n\nmeson-g12b-odroid-n2.dtsi의 MX25U6435F 노드에 m25p,fast-read를 추가해 SPI NOR 코어가 104 MHz 요청에 READ(03h) 대신 FAST_READ(0Bh)를 쓰도록 합니다.\n\n영향: SPIFC가 실제로 ~111 MHz로 동작할 때 잘못된 read 명령으로 플래시 읽기가 깨지는 DT 회귀를 바로잡아, N2/N2+ SPI NOR·mtd-utils 사용 시 데이터 무결성에 직결됩니다.\n\n> on ODROID-N2+ at 111 MHz, 36 of 50 4 KiB blocks read back wrong.\n\n[원문 확인](https://patchew.org/linux/20261207-b4-n2-spi-nor-fast-read-v1-1-43ca235e658c@iav.lv/)\n\n메인 DT에서 spifc는 기본 disabled이며 보드별 오버레이·eMMC 4-bit 전환 전제는 여전히 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**arm64: sysreg: generate TPIDR, SP and DAIF encodings**\n\narch/arm64/tools/sysreg에 SP_EL0·DAIF·TPIDR_EL{0,RO,2}·SP_EL{1,2}·TPIDR_EL2 정의를 추가하고, sysreg.h의 수동 SYS_* 매크로를 제거해 생성 헤더와 단일 출처로 맞춥니다.\n\n영향: insn·프로브·KVM 경로가 동일한 sysreg 인코딩을 재사용하게 되어, 후속 insn 정리 패치와 arm64 for-next/sysreg 계열 리베이스의 기반이 됩니다.\n\n> Introduce missing SYS_DAIF and SYS_SP_EL0 encodings in preparation for a future commit.\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215048.html)\n\n**riscv: add initial support for the Allwinner V861 and Avaota F2**\n\n17패치 v2로 Allwinner V861(듀얼 XuanTie C907)용 CCU·RTC·DT 바인딩·sun252i-v861 SoC DTS·YuzukiHD Avaota F2 보드 DTS를 추가해 시리얼 콘솔까지 부팅 가능한 최소 bring-up을 제시합니다.\n\n영향: 카메라 SoC 보드의 메인라인 RISC-V 지원 첫 발판으로, sunxi 클록·인터럽트(PLIC/ACLINT)·RVA22 확장 표기 등 이후 주변장치 시리즈의 전제가 됩니다.\n\n> boot the YuzukiHD Avaota F2 board to a serial console. The pin controller patches are applied to the pinctrl tree.\n\n[원문 확인](https://patchew.org/linux/20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn/)\n\n**arm64: insn: fix sysreg encodings, simplify dependent code**\n\nWill Deacon 요청에 따라 insn/sysreg 4패치 시리즈 v2를 arm64 for-next/sysreg 위에 재게시했으며, insn.h의 잘못된 SP_EL2·SPSR_IRQ 인코딩 수정과 sysreg.h 중복 제거·enum 통합을 진행합니다.\n\n영향: 동적 코드 생성·kprobes가 잘못된 MSR/MRS 인코딩에 의존할 수 있는 구조적 버그를 제거하고, sysreg 공유 작업(예: s390)과 맞춘 헤더 정리 속도를 높입니다.\n\n> SP_EL2's encoding is incorrect and does not correspond to any register\n\n[원문 확인](https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215049.html)\n\n**KVM: arm64: CCA: Add basic infrastructure for creating a realm**\n\nKVM CCA v6 시리즈 04/11에서 kvm_init_realm()/kvm_destroy_realm() 골격, realm 구조체(RD phys·SRO·IPA 비트), ARM_RMM_RMI Kconfig 선택 및 rmi.c를 추가하고 Realm VM IPA 상한을 KVM·RMM 중 작은 값으로 제한합니다.\n\n영향: Arm CCA Realm 호스트 지원의 메모리 관리 분할 시리즈에서 생명주기 훅이 연결되기 시작하며, 이후 RTT·stage-2·uAPI 통합 브랜치의 전제 조건입니다.\n\n> This series alone does not enable Realm creation.\n\n[원문 확인](https://patchew.org/linux/20261204115725.45272-1-steven.price@arm.com/20261204115725.45272-5-steven.price@arm.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "arm64 sysreg DAIF·SP_EL0 인코딩 추가",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215048.html",
+      "note": "thread"
+    },
+    {
+      "title": "arm64 sysreg 인코딩 ARM ARM 대조",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-October/1188895.html",
+      "note": "thread"
+    },
+    {
+      "title": "Allwinner V861 v2 cover",
+      "url": "https://patchew.org/linux/20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "V861 DRAM 클록 ccu_mp_set_rate",
+      "url": "https://lore-kernel.gnuweeb.org/linux-devicetree/20261208-v861-v2-14-5f227d05c20a@iscas.ac.cn/t/",
+      "note": "thread"
+    },
+    {
+      "title": "ODROID-N2+ SPI NOR fast-read",
+      "url": "https://patchew.org/linux/20261207-b4-n2-spi-nor-fast-read-v1-1-43ca235e658c@iav.lv/",
+      "note": "thread"
+    },
+    {
+      "title": "MX25U6435F datasheet",
+      "url": "https://www.macronix.com/Lists/Datasheet/Attachments/8664/MX25U6435F,%201.8V,%2064Mb,%20v1.5.pdf",
+      "note": "article"
+    },
+    {
+      "title": "arm64 insn/sysreg v2 cover",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215047.html",
+      "note": "thread"
+    },
+    {
+      "title": "arm64 insn SP_EL2 encoding fix",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215049.html",
+      "note": "thread"
+    },
+    {
+      "title": "arm64 insn enum 통합",
+      "url": "https://lists.infradead.org/pipermail/linux-arm-kernel/2026-December/1215051.html",
+      "note": "thread"
+    },
+    {
+      "title": "KVM CCA realm infrastructure 04/11",
+      "url": "https://patchew.org/linux/20261204115725.45272-1-steven.price@arm.com/20261204115725.45272-5-steven.price@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "KVM CCA v6 series cover",
+      "url": "https://patchew.org/linux/20261204115725.45272-1-steven.price@arm.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-07T18:26:39.805Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
