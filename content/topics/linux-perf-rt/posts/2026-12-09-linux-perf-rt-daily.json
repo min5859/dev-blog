@@ -1,0 +1,146 @@
+{
+  "id": "2026-12-09-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-09 7.1.y BPF 회귀 — Perf·RT",
+  "headline": "linux-7.1.y v7.1.6 이후 syscall enter BPF가 perf 이벤트가 있는 CPU에서만 동작하는 회귀가 보고되었고, tracepoint·RT 드라이버 쪽 후속 논의가 이어지고 있습니다.",
+  "date": "2026-12-09",
+  "summary": "Steven Rostedt는 잘못 백포트된 tracing 커밋 revert만이 7.1.y BPF syscall tracepoint 회귀의 올바른 수정이라고 밝혔습니다. 같은 주간에 faultable syscall tracepoint 설계 대안, Qualcomm PM8xxx·stmmac RT 수정, bpf_token 기반 모듈 BTF 순회, BPF OOM 로드맵 논의가 병행되었습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "eBPF",
+    "tracing"
+  ],
+  "highlights": [
+    {
+      "title": "[REGRESSION] 7.1.y: BPF programs on syscall enter tracepoints only run on CPUs with a perf event",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "stable 커널·eBPF syscall tracepoint·PERF_TYPE_TRACEPOINT 운영 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261208124048.0fa604d1@gandalf.local.home/",
+      "if": "linux-7.1.y(v7.1.6 이상)에서 faultable syscall enter tracepoint에 BPF를 붙여 운영한다면,",
+      "do": "cpu=0 등 단일 CPU에만 perf를 연 관측 스택이라면 멀티코어에서 sys_enter 이벤트 누락 여부를 먼저 재현·확인하세요.",
+      "verify": "tracing 스레드에서 revert 대상 커밋(be94a3a77e7e)과 v7.1.6~head broken 범위를 원문으로 대조하세요."
+    },
+    {
+      "title": "tracepoint: Fix stale probe data in system call tracepoints",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "tracing/tracepoint·BPF raw tracepoint·PREEMPT 커널 관측 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261204153452.17096-2-parri.andrea@gmail.com/T/",
+      "if": "PREEMPT(full)에서 probe 해제와 syscall enter가 겹치는 tracing·BPF 경로를 다룬다면,",
+      "do": "v1 static call 대안(~70행)과 성능·안전성 트레이드오프 논의를 스레드에서 따라가며 패치 채택 전까지는 크래시 가능성을 전제로 두세요.",
+      "verify": "Parri 대안 구현 메일과 Rostedt 회신에서 v1 테스트 통과·리뷰 상태를 확인하세요."
+    },
+    {
+      "title": "net: stmmac: Fix regressions from dedicated safety IRQ support",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "stmmac/dwmac-qcom-ethqos·PREEMPT_RT 네트워크·Qualcomm SA8797 플랫폼 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/all/20261207-safety_fix-v1-1-ff8edc23f44c@oss.qualcomm.com/T/",
+      "if": "PREEMPT_RT에서 FuSa Ethernet(stmmac safety IRQ) 제품을 검증 중이라면,",
+      "do": "IRQ storm·DMA reset hang 수정 시리즈와 SA8797 power cycle(약 1/500→수정 후 1000회 통과) 근거를 merge·백포트 판단에 반영하세요.",
+      "verify": "netdev-bot·linux-rt-devel 회신에서 패치 1(DMA reset)과 패치 2(IRQ storm) 중 실패 경로 구분은 원문만으로는 불명확하므로 추가 확인이 필요합니다."
+    },
+    {
+      "title": "Improvements to access module BTF with bpf_token",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "bpf_token·libbpf·user namespace eBPF 배포 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/20261208-bpf-relax-get-next-id-v6-0-e021465980af@toke.dk/",
+      "if": "user namespace·컨테이너 호스트에서 CAP_SYS_ADMIN 없이 bpf_token으로 모듈 fentry를 쓰려 한다면,",
+      "do": "bpf-next v6 6패치 시리즈(권한 완화·libbpf token_fd 순회)와 selftest의 모듈 fentry 부착 검증을 추적하세요.",
+      "verify": "구 커널에서 iterate EINVAL 무시 동작이 운영 tracer에 충분한지는 환경별로 확인이 필요합니다."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**[REGRESSION] 7.1.y: BPF programs on syscall enter tracepoints only run on CPUs with a perf event**\n\nSteven Rostedt는 linux-7.1.y에 잘못 백포트된 be94a3a77e7e가 faultable syscall enter 경로에서 BPF 실행 전 hlist_empty()로 조기 return해, v7.1.6 이후 BPF가 perf 이벤트가 연결된 CPU에서만 동작한다고 설명했고, 유일한 수정은 해당 커밋 revert라고 답했습니다.\n\n영향: cilium/ebpf·Inspektor Gadget처럼 cpu=0에 perf를 여는 스택은 RT·멀티코어 호스트에서 sys_enter_execve·openat 이벤트가 조용히 누락될 수 있어 stable 7.1.y 운영·백포트 판단에 즉시 영향을 줍니다.\n\n> The only fix is simply to revert be94a3a77e7e (\"tracing: perf: Fix stale head for perf syscall tracing\").\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261208124048.0fa604d1@gandalf.local.home/)\n\n> linux-7.1.y v7.1.6 .. head (v7.1.13)      broken\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-trace-kernel/CAJr6hDSfRsU7vT3qyO-EzWLQAiFTet6VTrAJDY8F2E8Ur4dkww@mail.gmail.com/T/)\n\nrevert 패치가 stable queue에 올라간 시점과 배포 distro(예: Ubuntu 7.0.0-38+) 백포트 범위는 이 스레드만으로는 아직 닫히지 않았습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**tracepoint: Fix stale probe data in system call tracepoints**\n\nAndrea Parri는 v1이 faultable syscall tracepoint에서 static call을 __traceiter_*()에 고정하는 대신, 단일 probe일 때 static call을 유지하고 call_rcu_tasks_trace() 이후 work로 전환하는 대안(~70행)을 제안했고, Steven Rostedt는 패치를 보기 전까지 판단할 수 없다고 답했습니다.\n\n영향: PREEMPT(full)에서 probe 해제와 syscall enter가 겹치면 BPF·perf가 stale probe data로 NULL deref·bpf_trace_run2() 크래시가 날 수 있어 RT+tracing 경계를 다루는 엔지니어는 성능(간접 호출) 대비 대안 설계 논의를 따라가야 합니다.\n\n> A preempted reader can then call the new probe with the old probe's data, and crash in ftrace_syscall_enter() or bpf_trace_run2().\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261204153452.17096-2-parri.andrea@gmail.com/T/)\n\n**mfd: qcom-pm8xxx: Use raw spinlock for SSBI regmap**\n\nv2 패치는 PM8xxx SSBI regmap·pm_irq_lock·ssbi->lock을 raw_spinlock_t로 바꾸고 regmap에 use_raw_spinlock을 켜며, PMIC IRQ handler에 IRQF_NO_THREAD를 추가해 PREEMPT_RT에서 atomic context의 invalid wait context를 막습니다.\n\n영향: 레거시 Qualcomm PMIC IRQ 경로는 irq_chip 콜백이 hardirq·desc->lock 보유 상태에서 regmap을 타므로 RT 커널에서 sleeping spinlock 회귀가 부팅·IRQ setup 단계에서 즉시 터질 수 있습니다.\n\n> Register the PMIC IRQ handler with IRQF_NO_THREAD so that it runs in hardirq context on PREEMPT_RT as well\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/20261208090233.214120-1-shanshanzhang711@gmail.com/)\n\n**net: stmmac: Fix regressions from dedicated safety IRQ support**\n\nHongmei Xu는 netdev-bot에 대해 stmmac safety IRQ 회귀 수정 시리즈를 Qualcomm SA8797 SoC에서 검증했고, 전원 사이클 루프에서 약 1/500 재현되던 문제가 수정 후 1000회 통과했다고 보고했습니다.\n\n영향: 시리즈는 PREEMPT_RT에서 safety IRQ 스톰으로 watchdog·RCU stall이 난 사례와 ethqos DMA reset hang을 함께 다루므로, FuSa Ethernet을 RT 제품에 넣는 팀은 하드웨어 검증 근거와 재현률을 merge 판단에 써야 합니다.\n\n> Patch 2 fixes a watchdog crash on PREEMPT_RT kernels caused by an IRQ storm on the dedicated safety IRQ line.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/20261207-safety_fix-v1-1-ff8edc23f44c@oss.qualcomm.com/T/)\n\n**net: stmmac: dwmac-qcom-ethqos: fix DMA reset timeout after safety error**\n\nSashiko 리뷰는 DMA reset 패치의 커밋 메시지가 loopback 해제를 링크업의 ethqos_fix_mac_speed()로 설명하지만 실제로는 ethqos_mac_finish_serdes()에서 처리된다고 지적하고, Fixes 태그가 5c2215167d12 대신 3c466d6537b9를 인용해야 할 수 있다고 제안합니다.\n\n영향: 커밋 메시지·Fixes 태그 오류는 stable 자동 백포트와 RT 장기 지원 브랜치 cherry-pick을 망가뜨릴 수 있어, ethqos safety error 복구 경로를 추적하는 팀은 리뷰 피드백 반영 여부를 봐야 합니다.\n\n> loopback is cleared in ethqos_mac_finish_serdes() via plat_dat->mac_finish rather than on link-up.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/sashiko-outbox-256423@kernel.org/T/)\n\n**Improvements to access module BTF with bpf_token**\n\nbpf-next v6 6패치 시리즈는 BPF_*_GET_NEXT_ID 권한을 bpf_token으로 완화하고 libbpf가 attach target 설정 시 token을 준비·BTF 순회에 token_fd를 넘기도록 바꿔 user namespace에서 모듈 함수 fentry 부착이 가능해집니다.\n\n영향: 컨테이너·다중 테넌트 RT 호스트에서 CAP_SYS_ADMIN 없이 bpf_token으로 tracing을 위임하려면 모듈 BTF 순회가 필수인데, 현재 libbpf는 vmlinux에는 되고 모듈에는 실패하는 격차가 있습니다.\n\n> uses the BPF_BTF_GET_NEXT_ID command for the bpf() syscall, which requires global CAP_SYS_ADMIN.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261208-bpf-relax-get-next-id-v6-0-e021465980af@toke.dk/)\n\n**mm: BPF OOM**\n\nBen Gardon은 BPF OOM 시리즈 v5에 free-memory watermark 기반 proactive OOM 정책을 넣을 계획을 밝혔고 Lian Wang은 batch cgroup 안에서 OOM 대상이 task exit/move 시에도 유지되게 하는 설계·selftest 협업을 제안해 합의했습니다.\n\n영향: 배치·latency-sensitive 워크로드를 같은 RT 호스트에서 돌릴 때 커널 BPF로 host-level OOM 정책을 대체하려는 움직임은 memcg·scheduler와 맞물려 향후 perf-rt 운영 모델에 영향을 줄 수 있습니다.\n\n> Add an incredibly naive policy which checkd NR_FREE_PAGES every second and declares an OOM in the root cgroup\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/CANgfPd-DjaKf+RQ76GNi6WfiuY=2n_DryM=ohXXPyPQuW9by4A@mail.gmail.com/)\n\nwatermark·batch cgroup 유지 로직이 포함된 실제 패치 시리즈와 mm maintainer 합의 타임라인은 아직 공개되지 않았습니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "[REGRESSION] 7.1.y BPF syscall tracepoint — Rostedt revert 답변",
+      "url": "https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261208124048.0fa604d1@gandalf.local.home/",
+      "note": "thread"
+    },
+    {
+      "title": "7.1.y v7.1.6 regression report",
+      "url": "https://lore-kernel.gnuweeb.org/linux-trace-kernel/CAJr6hDSfRsU7vT3qyO-EzWLQAiFTet6VTrAJDY8F2E8Ur4dkww@mail.gmail.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "tracepoint: stale probe data in syscall tracepoints v1",
+      "url": "https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261204153452.17096-2-parri.andrea@gmail.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "Parri alternative implementation (~70 lines)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-trace-kernel/20261208110502.166600-1-parri.andrea@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "mfd: qcom-pm8xxx raw spinlock for SSBI regmap v2",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261208090233.214120-1-shanshanzhang711@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Sebastian Siewior review — IRQF_NO_THREAD",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/08/1122",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac safety IRQ fix series cover letter",
+      "url": "https://lore-kernel.gnuweeb.org/all/20261207-safety_fix-v1-1-ff8edc23f44c@oss.qualcomm.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac SA8797 power cycle test results",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/CAPTcHHScMvdevHmj0iRavm3Fs754HLcd41oEJ7rhNJ9EyEtszw@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "ethqos DMA reset — Sashiko review",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/sashiko-outbox-256423@kernel.org/T/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf_token relax GET_NEXT_ID v6 cover",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261208-bpf-relax-get-next-id-v6-0-e021465980af@toke.dk/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf_token module fentry selftest",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261208-bpf-relax-get-next-id-v6-6-e021465980af@toke.dk/",
+      "note": "thread"
+    },
+    {
+      "title": "mm: BPF OOM v5 follow-up thread",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/CANgfPd-DjaKf+RQ76GNi6WfiuY=2n_DryM=ohXXPyPQuW9by4A@mail.gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-08T18:26:31.147Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

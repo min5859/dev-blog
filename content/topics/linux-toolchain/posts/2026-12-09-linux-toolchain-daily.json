@@ -1,0 +1,131 @@
+{
+  "id": "2026-12-09-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-09 phylink RCU 보호 — 툴체인",
+  "headline": "net-next phylink PCS 알림 경합을 RCU로 막고, libbpf VAR dedup·RfL unbind 제거·drm/tyr 매핑 순서 수정이 툴체인 추적 포인트입니다.",
+  "date": "2026-12-09",
+  "summary": "phylink_pcs_change() 경로의 use-after-free 클래스를 net-next v24 패치가 RCU로 정리합니다. libbpf BTF dedup·Rust impl_flags·드라이버 unbind 제거·Tyr GPU VA 순서 수정은 userspace·RfL 빌드 검증 담당이 함께 봐야 할 변경입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "libbpf",
+    "Rust-for-Linux"
+  ],
+  "highlights": [
+    {
+      "title": "net: phylink: PCS phylink 인스턴스 RCU 보호",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "phylink·PCS·MAC netdev 드라이버 및 llvm@lists.linux.dev 네트워크 패치 추적자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/lkml/20261208134922.236684-2-ansuelsmth@gmail.com/",
+      "if": "net-next v24 phylink/PCS 패치 묶음을 llvm@ 또는 netdev 트리에서 추적 중이라면",
+      "do": "phylink_destroy() 직후 PCS 알림이 해제된 phylink를 건드리지 않는지 RCU 패치 diff와 Fixes 24699cc1ff3e 회귀를 우선 검토하세요",
+      "verify": "CONFIG_PREEMPT_RCU·request_threaded_irq() PCS 드라이버에서 RCU read 구간 선점 이슈는 리뷰 스레드를 확인하고, net-next 머지 일정은 아직 확정 전일 수 있으니 lore 원문을 따르세요"
+    },
+    {
+      "title": "libbpf: VAR dedup과 DECL_TAG 분리",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "libbpf·BTF dedup·bpf_linker·resolve_btfids·kbuild selftest 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-kbuild/20261208010400.2462647-2-stephen.s.brennan@oracle.com/",
+      "if": "btf__dedup()·split/base BTF·resolve_btfids 경로를 kbuild 또는 bpf-ci로 검증한다면",
+      "do": "VAR 전용 패스와 DECL_TAG 패스가 타입 ID 의미를 바꾸므로 selftest 확장분과 bpf-ci가 지적한 distill·VAR 상호작용을 같은 시리즈에서 교차 확인하세요",
+      "verify": "split VAR 후보 매칭 규칙과 distill 경로 확장, 정적 링크 후 static VAR 병합 시 map_btf_datasec_resize() 시나리오는 스레드에서 아직 열려 있을 수 있으니 단정하지 말고 스레드를 확인하세요"
+    },
+    {
+      "title": "rust: treewide driver unbind 콜백 제거 적용",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust-for-Linux PCI/USB/I2C·platform 드라이버 및 driver-core 트리 추적자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261208164402.887515-1-dakr@kernel.org/",
+      "if": "Rust 드라이버 teardown을 unbind/disconnect 콜백에 두고 있다면",
+      "do": "driver-core-testing에 적용된 6+1 패치와 공개 커밋 해시를 기준으로 destructor/drop 모델로 수명 주기를 재정렬할 계획을 세우세요",
+      "verify": "linux-next 통합(평일 24시간 내 예고)과 driver-core-next 승격 시점, out-of-tree 마이그레이드 가이드 보강 여부는 lore에서 확인하세요"
+    },
+    {
+      "title": "drm/tyr: 매핑 전 preallocated gpuva 확보",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/tyr·Rust GPU VM 및 rust-for-linux@/dri-devel 추적자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261207-b4-mark_failed-v2-1-ff64d4da1553@collabora.com/",
+      "if": "Tyr sm_step_map() 오류 경로에서 gpuvm과 페이지 테이블 상태 불일치를 우려한다면",
+      "do": "페이지 테이블 수정 전 context.preallocated_gpuva()? 호출 순서로 바뀐 v2 패치를 llvm·RfL GPU 스택 검증 계획에 반영하세요",
+      "verify": "시리즈 2/2·drm-rust-next 머지와 실 하드웨어에서 preallocated_gpuva 실패 재현 조건은 아직 확인이 필요할 수 있습니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: phylink: make PCS phylink instance access RCU protected**\n\n[PATCH net-next v24 01/15]는 struct phylink_pcs의 역참조 phylink 포인터를 __rcu로 바꾸고 phylink_pcs_change()에서 rcu_read_lock과 rcu_dereference로 읽으며, phylink_major_config()/phylink_destroy()에서 rcu_assign_pointer와 synchronize_rcu()로 PCS 알림과 phylink 해제 경합을 정리합니다.\n\n영향: Fixes 24699cc1ff3e PCS link change 알림 도입 이후 phylink_destroy() 직후 PCS가 phylink_pcs_change()로 해제된 phylink를 dereference할 수 있는 use-after-free 클래스를 막아, llvm@ 추적 netdev·PCS 드라이버 담당이 같은 net-next v24 묶음을 볼 때 필수 회귀·안정성 신호입니다.\n\n> if a PCS driver calls phylink_pcs_change(), invalid memory can be dereferenced and phylink_link_changed() is called on freed memory.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/20261208134922.236684-2-ansuelsmth@gmail.com/)\n\n**net: phylink: add support for PCS link change notifications (24699cc1ff3e)**\n\n회귀 수정의 기준이 된 원 커밋입니다.\n\n영향: phylink PCS link change 알림 도입 변경과 직접 연결된 수정이므로, 해당 커밋 맥락을 함께 보는 것이 좋습니다.\n\n> net: phylink: add support for PCS link change notifications\n\n[원문 확인](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=24699cc1ff3e)\n\n**drm/tyr: get preallocated gpuva before mapping starts**\n\nDeborah Brouwer [PATCH v2 1/2]는 sm_step_map()에서 페이지 테이블을 건드리기 전에 context.preallocated_gpuva()?를 호출해, 매핑은 성공했으나 gpuva 확보가 실패해 gpuvm과 불일치하는 순서를 제거합니다.\n\n영향: Rust Tyr VM 상태 머신의 오류 경로 정합성 회귀를 막아 llvm·RfL로 검증하는 GPU 드라이버 스택에서 매핑 실패 시 부분 적용 상태를 추적하는 담당자에게 직접 해당됩니다.\n\n> Avoid this scenario by obtaining the preallocated gpuva before the page table is modified.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261207-b4-mark_failed-v2-1-ff64d4da1553@collabora.com/)\n\n**drm/tyr: Reviewed-by Alice Ryhl**\n\nv2 시리즈에 대한 리뷰 태그가 올라왔습니다.\n\n영향: 매핑 순서 수정 패치의 리뷰 진행 신호로 참고할 수 있습니다.\n\n> Reviewed-by: Alice Ryhl\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg662440.html)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**libbpf: Deduplicate VARs, respecting DECL_TAG**\n\nStephen Brennan [PATCH bpf-next 1/6]는 btf__dedup()에 VAR 전용 패스(btf_dedup_vars)와 이후 DECL_TAG 패스를 추가해, linkage·베이스 타입·incoming DECL_TAG 집합이 같을 때만 BTF_KIND_VAR를 병합하고 selftest를 확장합니다.\n\n영향: 약한 심볼 중복으로 global VAR BTF가 비대해지는 문제를 줄이고 이후 DATASEC dedup의 전제를 맞추지만, userspace libbpf·resolve_btfids 경로의 타입 ID 의미가 바뀌므로 kbuild/BPF 도구체인 담당은 bpf-ci가 지적한 split/base BTF 상호작용을 함께 봐야 합니다.\n\n> After ref types are deduplicated, deduplicate the VARs (taking into account the incoming DECL_TAGs), and once this is complete, deduplicate DECL_TAGs.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-kbuild/20261208010400.2462647-2-stephen.s.brennan@oracle.com/)\n\n**bpf-ci: split BTF VAR와 btf__distill_base() 상호작용**\n\nbpf-ci는 split BTF VAR가 base VAR로 remap되면 btf__distill_base()가 -EINVAL로 실패할 수 있다고 지적했습니다.\n\n영향: VAR dedup 시리즈와 병행해 distill·VAR 처리 공백을 검토해야 합니다.\n\n> Neither btf_add_distilled_type_ids() nor btf_add_distilled_types() handles BTF_KIND_VAR, so both fail with -EINVAL.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/9b1c4bca38daf1234599e12225a5575502aaa57bbc83e3348e038918d3ccbbb9@mail.kernel.org/)\n\n**rust: impl_flags: add convenience functions**\n\nAndreas Hindborg [PATCH v4 0/2]는 impl_flags!에 Flag→원시 타입 From, 원시→Flags TryFrom(미선언 비트 시 UnknownFlags→EINVAL), 그리고 원시 정수 필드에 Flag을 직접 |= 할 수 있는 BitOr/BitOrAssign을 추가하고 tyr의 수동 VmMapFlags TryFrom을 제거합니다.\n\n영향: Rust 드라이버가 C struct 플래그 필드를 매크로 생성 API만으로 읽고 쓰게 되어 RfL·LLVM kbuild로 검증하는 블록/GPU 바인딩 코드의 표면이 넓어지므로, toolchain 독자는 매크로 생성 TryFrom 실패 의미(UnknownFlags) 변화를 따라가야 합니다.\n\n> Return a dedicated error type, `UnknownFlags`, from the generated `TryFrom` implementation instead of `EINVAL`\n\n[원문 확인](https://patchew.org/linux/20261208-impl-flags-additions-v4-0-e4590231cbd4@kernel.org/)\n\n**rust: impl_flags BitOr/BitOrAssign (패치 2/2)**\n\nqueue_limits.features 등에 Feature을 |= 로 직접 합성할 수 있게 합니다.\n\n영향: 플래그 바인딩 작성 패턴이 단순해지며 tyr 등 downstream 예제가 갱신됩니다.\n\n> Add bitwise or operations between the flag value enum and the underlying type\n\n[원문 확인](https://patchew.org/linux/20261208-impl-flags-additions-v4-0-e4590231cbd4@kernel.org/20261208-impl-flags-additions-v4-2-e4590231cbd4@kernel.org/)\n\n**rust: treewide: remove driver unbind callbacks**\n\nDanilo Krummrich 회신에 따르면 pci/platform/auxiliary/serdev/i2c/usb Rust 드라이버에서 unbind·disconnect 콜백 6패치와 destructor 기반 teardown 문서화 1패치가 driver-core-testing에 Applied 되었고 커밋 해시가 공개되었습니다.\n\n영향: Rust 바인딩의 드라이버 수명 주기가 C unbind 콜백 대신 destructor/drop 모델로 고정되어 downstream Rust 드라이버가 teardown을 재작성해야 하며, linux-next 통합 예고는 RfL 추적 일정의 확정 신호입니다.\n\n> Applied, thanks!\n\n  Branch: driver-core-testing\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261208164402.887515-1-dakr@kernel.org/)\n\n**rust: linux-next 통합 예고**\n\n적용된 패치는 다음 linux-next 통합에 포함될 예정입니다.\n\n영향: 평일 기준 통합 윈도를 염두에 두고 트리 추적 일정을 잡을 수 있습니다.\n\n> The patches will appear in the next linux-next integration (typically within 24 hours on weekdays).\n\n[원문 확인](https://lore-kernel.gnuweeb.org/rust-for-linux/20261208164402.887515-1-dakr@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net: phylink: make PCS phylink instance access RCU protected",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261208134922.236684-2-ansuelsmth@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: phylink: add support for PCS link change notifications",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=24699cc1ff3e",
+      "note": "commit"
+    },
+    {
+      "title": "libbpf: Deduplicate VARs, respecting DECL_TAG",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kbuild/20261208010400.2462647-2-stephen.s.brennan@oracle.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf-ci: split BTF VAR and distill interaction",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/9b1c4bca38daf1234599e12225a5575502aaa57bbc83e3348e038918d3ccbbb9@mail.kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "rust: impl_flags: add convenience functions (cover)",
+      "url": "https://patchew.org/linux/20261208-impl-flags-additions-v4-0-e4590231cbd4@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "rust: impl_flags additions v4 2/2",
+      "url": "https://patchew.org/linux/20261208-impl-flags-additions-v4-0-e4590231cbd4@kernel.org/20261208-impl-flags-additions-v4-2-e4590231cbd4@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "rust: treewide remove driver unbind callbacks (applied)",
+      "url": "https://lore-kernel.gnuweeb.org/rust-for-linux/20261208164402.887515-1-dakr@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr: get preallocated gpuva before mapping starts",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261207-b4-mark_failed-v2-1-ff64d4da1553@collabora.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr: Alice Ryhl Reviewed-by",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg662440.html",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-08T18:22:16.030Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
