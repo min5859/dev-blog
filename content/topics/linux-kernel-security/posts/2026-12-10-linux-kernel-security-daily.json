@@ -1,0 +1,163 @@
+{
+  "id": "2026-12-10-linux-kernel-security-daily",
+  "topic": "linux-kernel-security",
+  "title": "2026-12-10 libceph 풀 full — 커널 보안",
+  "headline": "libceph 25패치가 풀 full·osdmap v32–v35·EC split read를 다루고, bindgen용 __counted_by_ptr 가드가 제안되었습니다.",
+  "date": "2026-12-10",
+  "summary": "linux-hardening에 libceph EC direct read·pool migration 시리즈가 올라와 풀 full 보류 불일치와 pre-V2 OSD split read 재시도 문제를 수정합니다. compiler_types에서는 bindgen이 __counted_by_ptr로 깨지는 경로에 __BINDGEN__ 조건부 비활성 workaround가 제안되었습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "libceph: hold a write while the pool it is sent to is full",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "libceph·Ceph kernel client·RBD 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-2-855629aab191@uk.ibm.com/",
+      "if": "tier·cache tier 리다이렉트 환경에서 Ceph/RBD 쓰기와 abort_on_full 정책을 운영한다면",
+      "do": "calc_target()과 __submit_request()/abort_on_full_fn()/scan_requests() 경로가 실제 전송 대상 풀 full을 함께 보는 02/25 패치 동작을 회귀 테스트에 반영하세요",
+      "verify": "mainline 합류 시점과 기존 클러스터 버전 조합에서의 회귀 테스트 범위는 확인이 필요하므로 lore 스레드 원문을 확인하세요"
+    },
+    {
+      "title": "libceph: decode pg_pool_t v34 migration 상태",
+      "priority": "상",
+      "impactType": "project",
+      "affectedAudience": "Ceph pool migration·libceph objecter 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-8-855629aab191@uk.ibm.com/",
+      "if": "온라인 pool migration을 kernel client가 따라가야 한다면",
+      "do": "v34 소스·타깃·migration chain·migrating PG 목록 디코드와 v34 이전 풀의 migration 제외 로직을 osdmap 롤아웃 계획과 맞춰 검토하세요",
+      "verify": "SERVER_VAMPIRE/OSD_STRETCH_ZONES 광고 패치 합류 순서는 미정이므로 시리즈 08/25·25/25 스레드를 확인하세요"
+    },
+    {
+      "title": "libceph: stop attempting EC split reads against pre-V2 OSDs",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "Ceph EC·RBD read path·클러스터 롤아웃 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-24-855629aab191@uk.ibm.com/",
+      "if": "read_from_replica=balance로 클라이언트만 먼저 올린 mixed-version 클러스터를 운영한다면",
+      "do": "첫 -EOPNOTSUPP에서 ec_split_v2_unsupported 래치 후 primary로 보내는 24/25 변경이 read 지연 스파이크에 미치는지 벤치마크하세요",
+      "verify": "OSD 전면 업그레이드 후 래치가 재마운트 없이 재탐지되는지 운영 정책은 확인이 필요하므로 lore 원문을 확인하세요"
+    },
+    {
+      "title": "compiler_types: Disable __counted_by_ptr for bindgen",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "KSPP __counted_by*·rust-for-linux·bindgen 파이프라인 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261209-bindgen__counted_by_ptr_fix-v1-1-28c9b78d6773@jannau.net/",
+      "if": "rust-bindgen으로 커널 구조체 바인딩을 생성하는 빌드가 __counted_by_ptr 확장 후 실패한다면",
+      "do": "__BINDGEN__ 정의 시 매크로를 비활성화하는 workaround 패치와 upstream bindgen 이슈 3570 진행을 함께 추적하세요",
+      "verify": "bindgen 측 필드 순서 수정 후 workaround 제거 시점과 stable Cc 여부는 확인이 필요하므로 hardening 스레드를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**libceph: hold a write while the pool it is sent to is full**\n\nAlex Ainscow 25패치 시리즈 02/25는 calc_target()이 보는 풀·cache tier full 플래그와 달리 __submit_request()/abort_on_full_fn()/scan_requests()가 요청 풀만 검사해, 실제 전송 대상 풀이 찼을 때 쓰기가 그대로 나가거나 abort_on_full 시 -ENOSPC가 안 나가는 문제를 네 경로 모두에서 양쪽 풀을 보도록 고칩니다.\n\n영향: tier·cache tier 리다이렉트 환경에서 풀 full·abort_on_full 정책이 무력화되면 ENOSPC 처리와 쓰기 보류 동작이 어긋나 Ceph/RBD 워크로드의 데이터 무결성·장애 모드 분석에 직접 영향을 줍니다.\n\n> with\n> abort_on_full it was not failed with -ENOSPC.  The other way round, a\n> write that __submit_request() held for the pool it was made for went out\n> with the next osdmap\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-2-855629aab191@uk.ibm.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**libceph: decode pg_pool_t v32 and v33**\n\n시리즈 07/25는 pg_pool_t v32(stripe_width·non-primary shards)와 v33(optimized EC shard mapping·data shard 수) 필드를 osdmap에 디코드하며, CEPH_PG_MAX_SIZE를 넘는 mapping은 길이만 기록해 사용하지 않게 합니다.\n\n영향: 이후 EC direct read·pool migration 패치가 의존하는 osdmap 메타데이터 기반이며, 모니터가 새 인코딩을 광고하는 feature bit 없이는 디코드 불일치로 클라이언트가 잘못된 shard 레이아웃을 볼 수 있습니다.\n\n> Decode the pool fields that later patches use: stripe_width, the\n> non-primary shards (v32), and the shard mapping and the number of data\n> shards of an optimized EC pool (v33).\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-7-855629aab191@uk.ibm.com/)\n\n**libceph: decode pg_pool_t v34**\n\n시리즈 08/25는 v34 pool migration 상태(소스·타깃·migration chain root, migrating PG 목록, 최소 migrated PG)를 디코드하고 v34 이전 인코딩 풀은 migration에 참여하지 않게 합니다.\n\n영향: 온라인 pool migration을 따라가려면 클라이언트가 migration watermark·redirect를 알아야 하며, feature bit 미광고 시 모니터가 v34를 보내지 않아 후속 follow-migration 패치가 동작하지 않습니다.\n\n> Decode the pool migration state that v34 adds: the source, the target\n> and the root of the pool's migration chain, each optional, the PGs that\n> are migrating now, in ascending order\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-8-855629aab191@uk.ibm.com/)\n\n**libceph: decode pg_pool_t v35**\n\n시리즈 22/25는 v35의 pool zone 수(num_zones)를 디코드해 stretch zone 레이아웃에서 shard 배치·optimized EC data shard 계산을 맞추고, zone 수·STRETCH_ZONES 플래그 변경을 새 interval로 취급합니다.\n\n영향: stretch zone·multi-zone EC direct read는 shard 선택 오류 시 잘못된 OSD I/O로 이어질 수 있어, osdmap 디코드와 interval 처리가 보안·안정성 렌즈에서 Ceph 클러스터 확장 기능의 전제 조건입니다.\n\n> v35 adds the number of zones that a pool is spread over: a pool over\n> zones holds a copy of each shard in every zone, shard s of zone z being\n> z * (size / num_zones) + s.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-22-855629aab191@uk.ibm.com/)\n\n**libceph: stop attempting EC split reads against pre-V2 OSDs**\n\n시리즈 24/25는 구버전 OSD가 GET_INTERNAL_VERSIONS_V2 split read version op을 -EOPNOTSUPP로 거부할 때마다 동일 재시도를 반복하지 않도록 ec_split_v2_unsupported 래치를 두고 이후 split read를 primary로 바로 보냅니다.\n\n영향: read_from_replica=balance로 클라이언트만 먼저 올린 롤아웃에서 매 read마다 실패·fallback RTT가 누적되므로, 하드닝·성능 모두에서 mixed-version 클러스터 운용 시 지연 스파이크를 줄이는 변경입니다.\n\n> Latch ec_split_v2_unsupported globally on the first -EOPNOTSUPP and send\n> later split reads straight to the primary.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-24-855629aab191@uk.ibm.com/)\n\n**compiler_types: Disable __counted_by_ptr for bindgen**\n\nJanne Grunau 패치는 카운터 필드가 annotated 필드 뒤에 선언될 때 rust-bindgen이 __counted_by_ptr 확장으로 undeclared identifier를 내는 문제를, __BINDGEN__ 정의 시 매크로를 비활성화하는 방식으로 완화합니다.\n\n영향: __counted_by_ptr 확대는 bounds 하드닝에 유리하지만 bindgen 기반 rust-for-linux·IIO 바인딩 생성이 깨지면 하드닝 속성과 Rust 툴체인을 동시에 쓰는 경로가 막히므로, 보안 속성 롤아웃과 빌드 파이프라인 균형 이슈입니다.\n\n> Work around this by\n> expanding __counted_by_ptr only when __BINDGEN__ is not defined. Bindgen\n> does not seem to make use the attribute.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261209-bindgen__counted_by_ptr_fix-v1-1-28c9b78d6773@jannau.net/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "LWN: Linux 7.3.8 stable 공지",
+      "url": "https://lwn.net/Articles/1111655/",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-7.3.8",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.8",
+      "note": "changelog"
+    },
+    {
+      "title": "LWN: Linux 5.10.276 최종 및 EOL",
+      "url": "https://lwn.net/Articles/1110636/",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-5.10.276",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.10.276",
+      "note": "changelog"
+    },
+    {
+      "title": "LWN: Linux 5.15.227 최종 및 EOL",
+      "url": "https://lwn.net/Articles/1110635/",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-5.15.227",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.15.227",
+      "note": "changelog"
+    },
+    {
+      "title": "libceph pool full 보류 수정",
+      "url": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-2-855629aab191@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "libceph pre-V2 OSD EC split read",
+      "url": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-24-855629aab191@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "libceph pg_pool_t v32/v33 디코드",
+      "url": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-7-855629aab191@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "libceph pg_pool_t v34 디코드",
+      "url": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-8-855629aab191@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "libceph pg_pool_t v35 디코드",
+      "url": "https://lore.kernel.org/linux-hardening/20261209-libceph-ec-direct-reads-pool-migration-v1-22-855629aab191@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "ceph PastIntervals is_new_interval 참조",
+      "url": "https://github.com/ceph/ceph/pull/72643",
+      "note": "article"
+    },
+    {
+      "title": "LWN: Linux 6.1.194 stable 공지",
+      "url": "https://lwn.net/Articles/1111659/",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-6.1.194",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.1.194",
+      "note": "changelog"
+    },
+    {
+      "title": "bindgen __counted_by_ptr workaround",
+      "url": "https://lore.kernel.org/linux-hardening/20261209-bindgen__counted_by_ptr_fix-v1-1-28c9b78d6773@jannau.net/",
+      "note": "thread"
+    },
+    {
+      "title": "rust-bindgen issue 3570",
+      "url": "https://github.com/rust-lang/rust-bindgen/issues/3570",
+      "note": "article"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-09T18:25:47.093Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

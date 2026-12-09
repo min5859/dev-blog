@@ -1,0 +1,136 @@
+{
+  "id": "2026-12-10-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-10 IVPU 메트릭 권한 — GPU·AI 렌즈",
+  "headline": "Intel IVPU metric streamer 권한 RFC와 TI BeagleY-AI tidss 디스플레이 v6가 dri-devel에서 동시에 논의됩니다.",
+  "date": "2026-12-10",
+  "summary": "accel/ivpu는 NPU metric streamer 시작에 perfmon_capable() 검사를 제안했고, 리뷰에서는 perf_allow_cpu()·LSM 정렬이 쟁점입니다. drm/tidss BeagleY-AI v6와 OLDI·panthor·panfrost 후속 스레드도 엔지니어 추적 대상입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "GPU",
+    "NPU",
+    "DRM"
+  ],
+  "highlights": [
+    {
+      "title": "accel/ivpu metric streamer 특권 검사 RFC",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "accel/ivpu·Intel NPU 프로파일링 도구·배포 보안 정책 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261209-ivpu-ms-rfc-v1-1-090dc16b4d01@gmail.com/raw",
+      "if": "배포 환경에서 비특권 사용자가 accel 노드로 NPU DMA·캐시 등 시스템 범위 메트릭에 접근할 수 있다면,",
+      "do": "RFC의 perfmon_capable() 게이트와 VTune time-based 수집 동작을 보안 정책과 대조해 검토하세요.",
+      "verify": "스레드 원문과 cdfad4db7756 UAPI 도입 커밋을 열어 ioctl 권한 모델을 확인하세요."
+    },
+    {
+      "title": "drm/tidss BeagleY-AI 디스플레이 v6",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/tidss·TI K3 AM62P/J722S/BeagleY-AI 디스플레이 통합 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261209-beagley-ai-display-v6-0-191e4892223a@ideasonboard.com/",
+      "if": "AM62P·J722S·BeagleY-AI에서 메인라인 HDMI·DSI·OLDI를 통합 중이라면,",
+      "do": "DPI polarity 한계·공유 OLDI DT·drm-misc-next 선행 오디오 이슈를 cover letter와 리뷰 스레드에서 추적하세요.",
+      "verify": "lore.kernel.org cover letter와 raw 스레드에서 OLDI aux·component 설계를 확인하세요."
+    },
+    {
+      "title": "tidss OLDI aux bind 시 genpd·MMIO 위험",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/tidss OLDI·TI DSS power-domain 통합 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259325@kernel.org/raw",
+      "if": "BeagleY-AI v6 OLDI aux 변환 패치를 리뷰하거나 PM 순서를 검증한다면,",
+      "do": "component bind·재 bind 경로에서 genpd off 상태 MMIO 접근 지적 4건(High 2)이 해소됐는지 확인하세요.",
+      "verify": "Sashiko 스레드에서 dispc_softreset() 관련 인용과 작성자 회신 여부를 확인하세요."
+    },
+    {
+      "title": "panfrost 양 core group 패치 3/4 철회",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "drm/panfrost·Mali-T628 등 레거시 GPU 다중 core group 사용자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/5fd9b23a-2c57-4316-8bf9-693d4c3ccfc5@arm.com/raw",
+      "if": "Mali-T628에서 비일관 core group으로 성능·정확성 trade-off를 검토 중이라면,",
+      "do": "커널 affinity 패치보다 userspace 스케줄링 규칙이 핵심임을 전제로 시리즈 나머지 수용 가능성을 따르세요.",
+      "verify": "maintainer·제출자 철회 메시지와 Control B 37.67 GFLOPS 인용 맥락을 원문에서 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**accel/ivpu: Require CAP_PERFMON to start the metric streamer**\n\nRFC 패치는 ivpu_ms_start_ioctl()에 perfmon_capable() 검사를 넣어 CAP_PERFMON 또는 CAP_SYS_ADMIN 없이는 NPU metric streamer 시작 시 -EACCES를 반환하도록 제안합니다.\n\n영향: accel 노드를 열 수 있는 사용자가 비특권으로 시스템 범위 NPU 카운터를 볼 수 있으면 멀티테넌트·프라이버시 리스크가 있어 Intel NPU 프로파일링·VTune 경로와 perf 권한 정책 정렬이 필요합니다.\n\n> The metric streamer ioctls need no privilege, so any user who can open the accel node can sample NPU metrics.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261209-ivpu-ms-rfc-v1-1-090dc16b4d01@gmail.com/raw)\n\n> There is no context ID, so the driver does not ask the firmware to limit the counters to the caller's work.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261209-ivpu-ms-rfc-v1-1-090dc16b4d01@gmail.com/raw)\n\n> Intel® VTune™ Profiler collects metrics system-wide, similar to CPU uncore metrics.\n\n[원문 확인](https://www.intel.com/content/www/us/en/docs/vtune-profiler/user-guide/2026-0/npu-exploration-analysis.html)\n\n펌웨어·디바이스별로 노출 metric group이 실제 시스템 전역인지는 RFC 작성자도 확인하지 못했으며 compile-only 검증으로 보입니다. perfmon_capable() 직접 사용과 perf_allow_cpu()·i915식 paranoid sysctl 중 정책은 maintainer 합의 전입니다.\n\n**accel/ivpu: perfmon_capable() vs perf_allow_cpu() 지적**\n\n동일 IVPU RFC에 Sashiko가 perfmon_capable() 직접 호출이 perf_allow_cpu()와 kernel.perf_event_paranoid·SELinux perf_event:cpu 정책을 우회할 수 있다고 지적했습니다.\n\n영향: 보안 RFC를 xe·i915와 같은 표준 perf 권한 API로 맞추지 않으면 paranoid 0 환경의 기존 NPU 프로파일링이 깨지거나 LSM 우회가 생길 수 있습니다.\n\n> An unconditional perfmon_capable() check breaks existing unprivileged NPU profiling with no admin opt-out, rejecting callers even when kernel.perf_event_paranoid is 0 or lower.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259310@kernel.org/raw)\n\n> It also skips security_perf_event_open(PERF_SECURITY_CPU), so callers with CAP_PERFMON or CAP_SYS_ADMIN bypass SELinux perf_event:cpu enforcement.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259310@kernel.org/raw)\n\nIVPU에 i915식 driver paranoid sysctl이 필요한지는 RFC 스레드에서 아직 결론이 없습니다.\n\n**drm/tidss: oldi: Convert the OLDI TXes to auxiliary devices**\n\nBeagleY-AI v6의 OLDI aux 변환 패치에 Sashiko가 component bind 경로에서 DSS genpd 꺼진 상태 MMIO 접근, devm/bind 레이스 등 4건(High 2)을 지적했습니다.\n\n영향: tidss PM·component bind 순서는 AM62P/BeagleY 시리즈 머지 전에 수정하지 않으면 probe 재시도나 suspend 후 resume에서 DSS abort·리셋 실패로 이어질 수 있습니다.\n\n> This commit creates an auxiliary device for each OLDI TX child node and uses the component framework to defer DSS pipeline setup until all OLDI TX devices have probed.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259325@kernel.org/raw)\n\n> dispc_softreset() accesses DSS MMIO registers with the power domain off, risking an external abort or reset failure.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259325@kernel.org/raw)\n\nSashiko High/Medium 4건에 대한 작성자 회신·수정 패치가 이 스레드에 아직 없는 것으로 보입니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/tidss: Add BeagleY-AI display support**\n\nv6 12패치 시리즈는 BeagleY-AI 및 TI AM62P/J722S용 tidss 디스플레이(HDMI·DSI·OLDI)와 DT 바인딩을 추가하며, OLDI TX는 aux device·component framework로 전원 도메인을 다룹니다.\n\n영향: TI K3 AM62P 계열 보드와 BeagleY-AI에서 메인라인 디스플레이 스택을 쓰려는 엔지니어는 DPI polarity 미해결·공유 OLDI DT 모델·drm-misc-next -rc2 HDMI 오디오 선행 버그 등 리뷰 포인트를 추적해야 합니다.\n\n> In this version the OLDIs are aux devices, and tidss uses component model to manage the set up.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261209-beagley-ai-display-v6-0-191e4892223a@ideasonboard.com/)\n\n> with this series, we don't have full polarity support, and DPI works exactly like upstream AM625's does.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261209-beagley-ai-display-v6-0-191e4892223a@ideasonboard.com/raw)\n\ndrm-misc-next -rc2 기반 시 HDMI 파이프라인이 깨지며 d00ba321499c 수정이 -rc3에 있다는 안내가 있습니다. HDMI 오디오 davinci-mcasp 400 PPM 샘플레이트 드리프트 원인과 수정 일정은 시리즈 밖으로 보입니다.\n\n**drm/panthor: Route HW component PM through access windows**\n\npanthor v3 시리즈의 access window 기반 HW component PM 패치에 Sashiko가 sched suspend 누락, AW ping-pong, panthor_aw_resume() TOCTOU 등 High 14건을 제기했습니다.\n\n영향: Arm Mali Panthor의 access window PM은 시스템 suspend·reset·job submit 경로와 맞물려 race 시 GPU hang이나 cache flush 오류가 날 수 있어 Panthor PM 리팩터 리뷰가 핫합니다.\n\n> This commit moves hardware component suspend and resume under the access window PM hooks when AW support is present, defers post-yield cleanup to a workqueue.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259212@kernel.org/raw)\n\n> missing panthor_sched_suspend() in panthor_aw_post_yield_work()\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259212@kernel.org/raw)\n\n14건 지적 중 어떤 항목이 실제 버그로 확인됐는지 maintainer 답장은 dossier 범위에서 확인하지 못했습니다.\n\n**drm/panfrost: only put powered shader cores in the job affinity**\n\nSteve Dupuis가 Mali-T628 양 core group 병행 사용 시리즈의 3/4 패치가 하드웨어가 이미 powered core로 affinity를 AND한다는 점과 맞지 않아 의미 없다고 지적했고, 제출자는 3/4를 철회했습니다.\n\n영향: 비일관 core group을 켜면 ~1.47× 성능 이득이 있지만 정확성 hazard가 재현되므로, panfrost 다중 core group 지원은 커널 단독 패치보다 userspace 스케줄링 규칙 설계가 핵심입니다.\n\n> the thing it was fixing wasn't acually broken. Combined with the following patch then effectively undoing the change I can't see how the patch makes any sense.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/5fd9b23a-2c57-4316-8bf9-693d4c3ccfc5@arm.com/raw)\n\n> I agree that patch 3/4 does not provide a practical benefit by itself, and I am withdrawing 3/4.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/5fd9b23a-2c57-4316-8bf9-693d4c3ccfc5@arm.com/raw)\n\n> Enabling both core groups increased throughput to 37.67 GFLOPS in Control B\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/5fd9b23a-2c57-4316-8bf9-693d4c3ccfc5@arm.com/raw)\n\n3/4 철회 후 시리즈 나머지 패치의 upstream 수용 가능성은 아직 열려 있습니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "BeagleY-AI display v6 cover letter",
+      "url": "https://lore.kernel.org/dri-devel/20261209-beagley-ai-display-v6-0-191e4892223a@ideasonboard.com/",
+      "note": "thread"
+    },
+    {
+      "title": "BeagleY-AI display v6 raw thread",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261209-beagley-ai-display-v6-0-191e4892223a@ideasonboard.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "ASoC: soc-core: reset rtd->num_components after allocation",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=d00ba321499c",
+      "note": "commit"
+    },
+    {
+      "title": "accel/ivpu metric streamer RFC",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261209-ivpu-ms-rfc-v1-1-090dc16b4d01@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Intel VTune NPU Exploration Analysis",
+      "url": "https://www.intel.com/content/www/us/en/docs/vtune-profiler/user-guide/2026-0/npu-exploration-analysis.html",
+      "note": "article"
+    },
+    {
+      "title": "accel/ivpu: Add NPU profiling support",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=cdfad4db7756",
+      "note": "commit"
+    },
+    {
+      "title": "Sashiko review: tidss OLDI auxiliary devices",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259325@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko review: panthor access window PM",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259212@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "panfrost Mali-T628 core group series discussion",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/5fd9b23a-2c57-4316-8bf9-693d4c3ccfc5@arm.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko review: ivpu perfmon_capable",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-259310@kernel.org/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-09T18:39:55.705Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
