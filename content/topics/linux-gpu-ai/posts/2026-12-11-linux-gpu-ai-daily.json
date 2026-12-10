@@ -1,0 +1,140 @@
+{
+  "id": "2026-12-11-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-11 probe-helper 폴링 레이스 — GPU·AI 렌즈",
+  "headline": "drm probe-helper 해제 경로의 output_poll_work 레이스 수정과 drm_gpusvm 플래그 리팩터, Adreno chip_id 통일 패치가 dri-devel에서 동시에 논의되고 있습니다.",
+  "date": "2026-12-11",
+  "summary": "PATCH v2는 connector 폴링 teardown에서 지연 작업이 재스케줄되는 use-after-free 위험을 직렬화로 막습니다. drm_gpusvm·MSM Adreno·Cadence Torrent PHY·EFI earlycon handoff 패치도 리뷰 중이며 일부는 회귀·Kconfig 이슈가 열려 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "GPU",
+    "drm"
+  ],
+  "highlights": [
+    {
+      "title": "drm/probe-helper: output_poll_work teardown 레이스",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "drm/probe-helper·connector polling을 쓰는 KMS/임베디드 디스플레이 드라이버 유지보수",
+      "verifyLink": "https://ci.syzbot.org/series/d97fe555-9aad-404d-b95c-7f08d9bd4b5f/all_patches",
+      "if": "connector 폴링을 쓰는 KMS 드라이버에서 해제·suspend 경로를 다룬다면",
+      "do": "drm_kms_helper_poll_fini() 직렬화와 stable 백포트 후보( Fixes d33a54e3991d )를 추적하세요",
+      "verify": "syzbot 시리즈와 원 커밋 링크에서 v2 동작과 maintainer 응답 여부를 확인하세요"
+    },
+    {
+      "title": "drm/drm_gpusvm: 플래그를 u16 BIT 마스크로 변환",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/gpusvm·Intel xe SVM·AMD amdxdna 통합 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261210183141.1333124-1-jonathan.cavitt@intel.com/raw",
+      "if": "xe·amdxdna 등 GPU SVM 통합 코드를 유지보수한다면",
+      "do": "커밋 전 리뷰에서 플래그 의미 보존과 READ_ONCE/WRITE_ONCE 패턴이 유지되는지 diff 전체를 검토하세요",
+      "verify": "cover letter와 5파일 diff에서 u16 마스크 변환이 기존 union 경로와 동등한지 확인하세요"
+    },
+    {
+      "title": "drm/msm/adreno: chip_id 기반 모델 헬퍼",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/msm·Qualcomm Adreno/a6xx·a8xx 플랫폼 담당",
+      "verifyLink": "https://www.mail-archive.com/freedreno@lists.freedesktop.org/msg49518.html",
+      "if": "SM7150·A8xx GEN2·A704 등 Adreno 플랫폼을 테스트한다면",
+      "do": "리뷰·플랫폼 테스트 없이 머지하지 말고 Sashiko가 지적한 A8xx·A704 회귀 가능성을 재현 테스트하세요",
+      "verify": "freedreno 스레드와 Sashiko 리뷰 스레드에서 chip_id 비트 조작 후 헬퍼·ucode 로드 경로를 확인하세요"
+    },
+    {
+      "title": "phy: cadence-torrent 링크 설정 probe 통합",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "Cadence Torrent PHY·cdns-mhdp8546·임베디드 DisplayPort 통합 담당",
+      "verifyLink": "https://lore.jethome.com/lkml/20261210-phy-cadence-torrent-ng-v3-15-2ccdd4be45dd@bootlin.com/",
+      "if": "mhdp8546와 Torrent SERDES bring-up을 담당한다면",
+      "do": "v3에서 tp_configure_links()·phy_power_on()의 DP 기동 순서와 reset 레인 A3 전원 변경이 디스플레이·rate change에 미치는 영향을 검증하세요",
+      "verify": "v3 cover letter와 Benjamin Robin 답장에서 reset 레인 POWERSTATE_A3 수정 여부를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/msm/adreno: Use chip IDs for model helpers**\n\nadreno_is_revn()과 catalog chip_ids[0] 직접 비교를 gpu->chip_id 기반 adreno_is_chip_id()로 통일하고 A615를 a615_family에 넣으며 SM7150 A618 오탐을 고칩니다.\n\n영향: MSM/Adreno 드라이버는 모델 헬퍼가 런타임 chip_id와 맞물리므로 Sashiko가 지적한 A8xx GEN2·A704 회귀 가능성을 리뷰·테스트 없이 머지하면 안 됩니다.\n\n> This happens to fix a bug where adreno_is_a618() would return false for SM7150\n\n[원문 확인](https://www.mail-archive.com/freedreno@lists.freedesktop.org/msg49518.html)\n\n**리뷰 경고: A8xx GEN2 헬퍼**\n\na8xx_gpu_get_slice_info()가 chip_id 비트 7:4를 바꾼 뒤 정확한 chip_id 비교가 A8xx GEN2 헬퍼를 깨뜨릴 수 있다는 지적이 있습니다.\n\n영향: adreno_is_x285_family(), adreno_is_a829(), adreno_is_a840(), adreno_is_a845(), adreno_is_a850() 등이 false를 반환할 수 있습니다.\n\n> Once bits 7:4 are non-zero, adreno_is_x285_family(), adreno_is_a829(), adredo_is_a840(), adreno_is_a845(), and adreno_is_a850() all return false\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-261799@kernel.org/raw)\n\n**리뷰 경고: A704 ucode 로드**\n\nA704(0x07000400)가 adreno_is_a702()에서 빠지면 a6xx_ucode_check_version()이 fw를 거부할 수 있습니다.\n\n영향: a6xx_ucode_load()가 -EPERM로 실패할 수 있습니다.\n\n> a6xx_ucode_check_version() then rejects a702_sqe.fw and fails a6xx_ucode_load() with -EPERM.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-261799@kernel.org/raw)\n\nKonrad Dybcio의 Sashiko High 지적에 대한 공개 답변이나 v3 수정 여부는 아직 확인되지 않았습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/probe-helper: prevent output_poll_work race on teardown**\n\nPATCH v2는 drm_kms_helper_poll_fini()가 poll_enabled를 먼저 내린 뒤 output_poll_work를 취소하고, mode_config.poll_work_lock·poll_initialized로 폴링 스케줄링과 종료 경로를 직렬화해 해제 후 지연 작업이 다시 걸리는 경쟁을 막습니다.\n\n영향: connector 폴링을 쓰는 모든 KMS 드라이버는 해제·suspend 시 use-after-free로 이어질 수 있는 output_poll_work 레이스를 피하기 위해 이 수정과 stable 백포트 후보를 추적해야 합니다.\n\n> leaving an active delayed work timer embedded in struct drm_device after the device is freed.\n\n[원문 확인](https://ci.syzbot.org/series/d97fe555-9aad-404d-b95c-7f08d9bd4b5f/all_patches)\n\nSashiko는 동시 poll_fini() 두 번째 호출이 첫 번째의 HPD disable 완료 전에 반환되어 teardown과 겹칠 수 있다고 지적했으며 maintainer 응답은 아직 확인되지 않았습니다.\n\n**drm/drm_gpusvm: Convert drm_gpusvm struct flags to u16**\n\nv2 2패치 시리즈는 drm_gpusvm_pages·drm_gpusvm_range의 union 기반 플래그 구조체를 u16과 BIT 마스크로 바꾸고 drm_gpusvm.c, xe_svm, amdxdna_gem 호출부를 맞춥니다.\n\n영향: xe·amdxdna 등 GPU SVM 사용자는 KCSAN/정적분석 친화적 표현으로 리팩터링되는 동안 커밋 전 리뷰에서 의미 보존과 READ_ONCE/WRITE_ONCE 패턴이 유지되는지 확인해야 합니다.\n\n> Just use a u16 and some defined BIT masks to represent and read the flags for drm_gpusvm_pages and drm_gpusvm_range.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261210183141.1333124-1-jonathan.cavitt@intel.com/raw)\n\n기존 __flags union과 READ_ONCE/WRITE_ONCE 경로가 u16 마스크로 동등하게 옮겨졌는지는 패치 본문 전체 diff 검토 전입니다.\n\n**phy: cadence-torrent: unify link configuration in the probe**\n\nCadence Torrent PHY v3 시리즈는 링크 레지스터 설정을 probe/resume의 tp_configure_links()로 모으고, reset·전원은 phy_power_on/off와 nb_phy_on으로 관리하며 DP 링크 기동을 phy_power_on()의 tp_dp_run()으로 옮깁니다.\n\n영향: mhdp8546 등 DP 컨트롤러와 Torrent SERDES를 쓰는 SoC는 probe/resume·레인 reset·A3 전원 시퀀스 변경이 디스플레이 bring-up과 rate change 타임아웃에 직접 영향을 줍니다.\n\n> The link is actually brought up from phy_power_on() through tp_dp_run(), which enables the PLL and drives the power-state sequence (A2/A0).\n\n[원문 확인](https://lore.jethome.com/lkml/20261210-phy-cadence-torrent-ng-v3-15-2ccdd4be45dd@bootlin.com/)\n\n> Also avoid requesting A3 power state for lanes held in reset.\n\n[원문 확인](https://patchew.org/linux/20261210-phy-cadence-torrent-ng-v3-0-2ccdd4be45dd@bootlin.com/20261210-phy-cadence-torrent-ng-v3-15-2ccdd4be45dd@bootlin.com/)\n\nSashiko가 나열한 tp_phy_off()/tp_phy_configure() reset·SERDES 공유 이슈가 v3에서 모두 해소됐는지는 별도 검증이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "**video: aperture: hand off EFI earlycon on aperture ackquisition**\n\nEFI earlycon v2/v3는 earlycon=efifb,handoff 옵션으로 keep_bootcon 사용 시 그래픽 드라이버가 aperture를 획득하거나 충돌 장치 제거 헬퍼가 호출되면 EFI earlycon을 등록 해제합니다(기본 동작은 유지).\n\n영향: firmware FB와 네이티브 DRM이 겹치는 bring-up·디버깅에서는 earlycon이 VRAM을 계속 쓰는 문제와 handoff 타이밍·Kconfig 의존성을 알아야 부트 로그가 조기에 끊기지 않습니다.\n\n> Add a handoff option that unregisters it after framebuffer/drm device successfully acquires its aperture\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg663587.html)\n\n> Why would we ever want non-handoff behavior? Shouldn't we just do this by default?\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/306859a9-e548-4939-9130-7f1d0adc8251@app.fastmail.com/raw)\n\n> Good finding! Will fix this in v3.\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg663638.html)\n\n다중 GPU에서 무조건 efi_earlycon_unregister()를 호출하는 설계와 probe defer 시 복구 불가 handoff는 작성자가 단순화를 우선한다고 했으나 maintainer 합의는 열려 있습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/probe-helper output_poll_work race — syzbot series",
+      "url": "https://ci.syzbot.org/series/d97fe555-9aad-404d-b95c-7f08d9bd4b5f/all_patches",
+      "note": "thread"
+    },
+    {
+      "title": "drm/probe-helper poll_running vs poll_enabled",
+      "url": "https://github.com/torvalds/linux/commit/d33a54e3991d",
+      "note": "commit"
+    },
+    {
+      "title": "drm_gpusvm flags to u16 — Jonathan Cavitt",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261210183141.1333124-1-jonathan.cavitt@intel.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm/adreno chip IDs — freedreno",
+      "url": "https://www.mail-archive.com/freedreno@lists.freedesktop.org/msg49518.html",
+      "note": "thread"
+    },
+    {
+      "title": "Adreno chip_id review — Sashiko",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/sashiko-outbox-261799@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "phy cadence-torrent v3 — Bootlin",
+      "url": "https://lore.jethome.com/lkml/20261210-phy-cadence-torrent-ng-v3-15-2ccdd4be45dd@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "phy cadence-torrent — patchew",
+      "url": "https://patchew.org/linux/20261210-phy-cadence-torrent-ng-v3-0-2ccdd4be45dd@bootlin.com/20261210-phy-cadence-torrent-ng-v3-15-2ccdd4be45dd@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "phy cadence-torrent v3 A3 fix — Benjamin Robin",
+      "url": "https://lore-kernel.gnuweeb.org/linux-phy/GukyMRbsS5ebFwRWnOaVhA@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "EFI earlycon handoff — dri-devel",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg663587.html",
+      "note": "thread"
+    },
+    {
+      "title": "EFI earlycon default handoff — Ard Biesheuvel",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/306859a9-e548-4939-9130-7f1d0adc8251@app.fastmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "EFI earlycon Kconfig — Sashiko",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg663638.html",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-10T18:36:53.383Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

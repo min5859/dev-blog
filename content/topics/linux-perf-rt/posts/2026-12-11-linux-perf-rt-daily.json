@@ -1,0 +1,136 @@
+{
+  "id": "2026-12-11-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-11 TC sch_frag 재진입 — Perf·RT",
+  "headline": "PREEMPT_RT에서 sch_frag 동일 CPU 재진입 self-deadlock 패치와 stmmac XDP 버퍼 한도 보강이 netdev·BPF 큐에 올랐습니다.",
+  "date": "2026-12-11",
+  "summary": "net v2 sch_frag는 TC egress 재진입 시 per-CPU 상태 복사로 RT deadlock과 scratch 덮어쓰기를 막습니다. arm64 BPF I-cache IPI 배치·임베디드 IRQ direct MMIO·EN7581 GPIO sysctl도 RT 친화 경로를 다룹니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "net/sched sch_frag 동일 CPU 재진입 가드",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "TC sch_frag·act_mirred·user namespace·PREEMPT_RT 네트워크 스택 검증 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/netdev/QDISC-R0QC.v2.r0.20261210030600-1@mojatatu.com/T/",
+      "if": "cascaded TC·CT와 act_mirred egress를 PREEMPT_RT 호스트에서 쓰신다면",
+      "do": "sch_fragment() 재진입 시나리오를 회귀 테스트에 넣고 net v2 스레드 머지 여부를 추적하세요",
+      "verify": "스레드에서 PREEMPT_RT bh_lock self-deadlock과 비 RT scratch 덮어쓰기 설명을 원문으로 확인하세요"
+    },
+    {
+      "title": "stmmac XDP·XSK TX descriptor 길이 한도",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "stmmac/DWMAC·XDP_TX·AF_XDP zero-copy·Qualcomm ethqos 보드 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/all/179692160539.3307.1262815028786530090@kernel.org/T/",
+      "if": "stmmac에서 XDP_TX·AF_XDP zero-copy·devmap를 운영 중이라면",
+      "do": "ring mode buffer1 한도·XSK chunk 크기와 stmmac_xdp_max_buf_len() 거부 경로를 검증 플랜에 반영하세요",
+      "verify": "stale·zero 주소 buffer2 DMA 가능성과 enable_pool -EOPNOTSUPP 동작을 링크된 패치 설명에서 확인하세요"
+    },
+    {
+      "title": "arm64 BPF I-cache 동기화 IPI 축소",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "arm64 BPF JIT·struct_ops·multi-subprog 프로그램 운영·벤치마크 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/cover.1796919881.git.xukuohai@huaweicloud.com/T/",
+      "if": "다 vCPU arm64에서 eBPF 로드·struct_ops 교체가 RT 워크로드 지연을 키운다면",
+      "do": "bpf-next v2 3패치의 배치 IPI·migration 시 ISB 보강을 bpf_prog_load 벤치마크와 대조해 보세요",
+      "verify": "64 vCPU KVM 24725µs→5657µs 수치가 물리·PREEMPT_RT에도 적용되는지는 패치에 없어 확인이 필요합니다"
+    },
+    {
+      "title": "irqchip Ingenic TCU IRQ direct MMIO",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "Ingenic TCU irqchip·MIPS embedded·PREEMPT_RT 플랫폼 담당",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/10/569",
+      "if": "Ingenic TCU를 쓰는 MIPS 임베디드 RT 빌드를 유지하신다면",
+      "do": "syscon regmap 대 of_iomap IRQ 경로 v3와 tip tree 0a6a02898817 반영 여부를 트래킹하세요",
+      "verify": "PREEMPT_RT에서 generic syscon spinlock_t sleeping 문제와 direct MMIO 전환 근거를 스레드 인용으로 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net/sched: sch_frag: guard against same-CPU re-entrancy**\n\nnet v2는 sch_fragment()가 보유한 per-CPU local_lock_nested_bh 안에서 act_mirred 등으로 TC egress가 같은 CPU에서 재진입할 때, 소유 task를 기록하고 재진입 시 락을 건너뛰며 per-CPU sch_frag_data 복사본으로 조각화한 뒤 복원합니다.\n\n영향: PREEMPT_RT에서는 bh_lock이 실제 spinlock이라 동일 task 재진입 시 self-deadlock이 되고, 비 RT에서도 공유 scratch가 덮여 cascaded TC·CT 조합 RT 네트워크 호스트가 우선 검토 대상입니다.\n\n> on PREEMPT_RT bh_lock is a real spin_lock, so the task parks on itself\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/QDISC-R0QC.v2.r0.20261210030600-1@mojatatu.com/T/)\n\nstable 백포트 일정은 확인이 필요합니다.\n\n**net: stmmac: bound XDP and XSK TX buffers to the descriptor length limits**\n\nnet v2는 descriptor/DMA 모드별 최대 buffer1 길이를 stmmac_xdp_max_buf_len()으로 정의하고 XDP_TX·AF_XDP zero-copy TX에서 초과 프레임을 드롭·롤백하거나, XSK 풀 chunk가 한 descriptor에 맞지 않으면 stmmac_xdp_enable_pool()에서 -EOPNOTSUPP로 바인딩을 거부합니다.\n\n영향: ring mode에서 buffer2 DMA 주소를 프로그램하지 않은 채 길이만 늘리면 stale·0 주소 DMA가 가능해 stmmac XDP 경로 운영·검증에 직접적입니다.\n\n> the XDP paths never program des3 (the buffer2 DMA address), so the DMA would read buffer2 from a stale or zero address\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/179692160539.3307.1262815028786530090@kernel.org/T/)\n\nnetdev 머지·stable 시점과 netdev-bot 지적에 대한 작성자 회신 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**bpf, arm64: Reduce instruction sync IPIs**\n\nbpf-next v2 3패치는 arm64에서 서브프로그·struct_ops JIT마다 흩어지던 I-cache 동기화 IPI를 로드·트램폴린 이미지 완료 후 배치하고, 해제 경로의 불필요 IPI를 제거하며, flush_icache_range()에서 ISB와 IPI 사이 task migration 시 로컬 ISB를 보강합니다.\n\n영향: 다 vCPU arm64에서 BPF 로드·struct_ops 생성 시 전 CPU IPI 반복이 저지연·RT 워크로드의 eBPF 배포·교체 비용에 직결됩니다.\n\n> load a prog with N subprogs   N       1\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/cover.1796919881.git.xukuohai@huaweicloud.com/T/)\n\n**irqchip/ingenic-tcu: Use direct MMIO access in IRQ path**\n\nv3는 Ingenic TCU IRQ cascade·generic irq_chip 콜백이 device_node_to_regmap() syscon 대신 of_iomap()과 irq_reg_readl/writel로 레지스터에 접근해 공유 노드에 두 번째 regmap을 만들지 않습니다.\n\n영향: PREEMPT_RT에서 generic syscon regmap의 spinlock_t가 atomic IRQ 경로에서 sleep할 수 있어 TCU MIPS 임베디드·RT 빌드가 IRQ 경로 락 타입 문제로 멈출 위험이 있습니다.\n\n> spinlock_t, which sleeps under PREEMPT_RT. Map the TCU registers directly\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/10/569)\n\n**mfd: airoha: Add EN7581 GPIO system controller driver**\n\nv2는 EN7581 GPIO sysctl에 raw-spinlock MMIO regmap 제공자를 추가해 pinctrl/PWM보다 먼저 of_syscon_register_regmap()을 게시하고, PROBE_FORCE_SYNCHRONOUS·Kconfig select로 generic sleeping syscon 레이스를 닫습니다.\n\n영향: GPIO irq_chip 콜백이 irq desc raw lock 아래 regmap을 쓰는데 generic syscon은 PREEMPT_RT에서 sleep하므로 EN7581 ARM64 라우터·게이트웨이 RT 이미지에서 IRQ 마스크/언마스크가 불안정해질 수 있습니다.\n\n> The pinctrl GPIO IRQ callbacks run in atomic context, but the generic syscon regmap uses a sleeping lock under PREEMPT_RT.\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/10/640)\n\nDT reg 크기 0xc0 불일치 시 sleeping syscon 폴백 가능성은 리뷰 지적대로 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "**bpf, btf: allow pointer-sized ctx loads for bpf_iter on 32-bit kernels**\n\nbpf-next v4는 btf_ctx_access()가 BPF_TRACE_ITER 포인터 인자에 대해 sizeof(void *) 비 sign-extend 로드를 허용해 32비트 커널에서 CO-RE가 축소한 BPF_W ctx 로드 검증 실패를 없애고, Fixes 태그는 제거해 bpf-next만 타깃합니다.\n\n영향: 32비트 ARM 등에서 CO-RE BPF iterator(iter/dmabuf·iter/bpf_map) 로드 거절을 풀어 cross-arch 관측 툴체인 팀에 영향이 있으나 RT와는 간접적입니다. confidence가 medium이므로 구커널 zext·oops 우려는 maintainer 논의 맥락으로만 참고하세요.\n\n> Drop Fixes: tag and target bpf-next so older kernels predating commit 7ce090afbf72\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261210182007.537914-1-weihsu@google.com/T/)\n\n머지 전 추가 maintainer 변경 요구 여부는 확인이 필요합니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net/sched sch_frag same-CPU re-entrancy (gnuweeb)",
+      "url": "https://lore-kernel.gnuweeb.org/netdev/QDISC-R0QC.v2.r0.20261210030600-1@mojatatu.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "net/sched sch_frag v2 (openwall)",
+      "url": "https://lists.openwall.net/netdev/2026/12/10/245",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac XDP/XSK buffer bounds",
+      "url": "https://lore-kernel.gnuweeb.org/all/179692160539.3307.1262815028786530090@kernel.org/T/",
+      "note": "thread"
+    },
+    {
+      "title": "syzbot series stmmac net v2",
+      "url": "https://ci.syzbot.org/series/c9a305c8-8029-4ffb-b967-ffd71fa8c281",
+      "note": "article"
+    },
+    {
+      "title": "bpf arm64 reduce instruction sync IPIs",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/cover.1796919881.git.xukuohai@huaweicloud.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "irqchip ingenic-tcu direct MMIO",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/10/569",
+      "note": "thread"
+    },
+    {
+      "title": "ingenic-tcu tip tree commit note",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/10/608",
+      "note": "thread"
+    },
+    {
+      "title": "mfd airoha EN7581 GPIO sysctl",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/10/640",
+      "note": "thread"
+    },
+    {
+      "title": "bpf_iter pointer ctx loads on 32-bit",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261210182007.537914-1-weihsu@google.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf_iter 32-bit ARM verification (patchew)",
+      "url": "https://patchew.org/linux/20261209234851.4015095-1-weihsu@google.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-10T18:30:54.112Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

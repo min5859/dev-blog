@@ -1,0 +1,101 @@
+{
+  "id": "2026-12-11-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-11 powerpc BPF·VFIO Rust — 툴체인",
+  "headline": "POWER8+ cmpxchg128·GCC PTI와 Clang BPF fallback, Rust VFIO PCI v6, net-next phylink PCS 경로가 llvm@·Rust-for-Linux 추적 포인트입니다.",
+  "date": "2026-12-11",
+  "summary": "powerpc64le에서 cmpxchg128와 GCC PTI 속성·anonymous union v2가 SLUB fastpath·kmalloc_nolock·BPF selftest와 맞물립니다. Rust VFIO PCI v6 재게시와 net-next phylink supported_interfaces·내부 PCS 처리는 드라이버·Kconfig 정렬이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "BPF",
+    "Rust-for-Linux"
+  ],
+  "highlights": [
+    {
+      "title": "powerpc: cmpxchg128() v2와 GCC PTI·Clang fallback",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "powerpc64le 빌드·BPF·메모리 할당자 담당 및 llvm@lists.linux.dev 아키텍처 패치 추적자",
+      "verifyLink": "https://lore.kernel.org/llvm/20261210134202.1595683-1-nysal@linux.ibm.com/",
+      "if": "powerpc64le에서 GCC·Clang으로 커널·BPF selftest를 돌리거나 SLUB lockless·kmalloc_nolock 경로를 검증한다면",
+      "do": "PATCH v2 0/3의 arch_cmpxchg128(), PTI __mode__·anonymous union 변경, Clang 이슈 246292 fallback을 빌드 매트릭스에 반영하세요",
+      "verify": "커버 레터와 GCC 14.5/15.4/16.2 백포트·17.0 언급을 lore 스레드와 bugzilla 106895에서 대조하세요"
+    },
+    {
+      "title": "Rust VFIO PCI support v6",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust-for-Linux VFIO/PCI 드라이버 작성자 및 vfio·driver-core 트리 추적자",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261210154611.2648364-1-xinmengs@nvidia.com/",
+      "if": "PCI passthrough·vGPU variant를 Rust-for-Linux에서 VFIO로 붙이려면",
+      "do": "vfio next·pci-sriov-7.5-rc1·BAR len 의존성, RUST_VFIO_* Kconfig, Runtime PM 미포함 동작을 v6 cover 기준으로 맞추세요",
+      "verify": "rust/kernel/vfio.rs·vfio/pci.rs 통계와 MAINTAINERS 항목을 cover 레터 원문에서 확인하세요"
+    },
+    {
+      "title": "net: phylink supported_interfaces·내부 PCS",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "phylink·PCS·MAC netdev 드라이버 및 llvm@lists.linux.dev 네트워크 패치 추적자",
+      "verifyLink": "https://lore.kernel.org/llvm/20261210123444.1105789-2-ansuelsmth@gmail.com/",
+      "if": "DSA·on-SoC Ethernet에서 phylink_create·major_config를 쓰고 net-next v25 phylink 시리즈를 따라간다면",
+      "do": "02/15 supported_interfaces 복사와 03/15 fill_available_pcs·pcs_interfaces 경로가 기존 phylink_config·.mac_select_pcs와 어떻게 갈라지는지 패치를 읽으세요",
+      "verify": "RESEND v25 02/15·03/15 스레드를 각각 열어 netdev-bot 메타데이터 요청·작성자 회신 여부를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**powerpc: Implement cmpxchg128()**\n\n[PATCH v2 0/3]는 little-endian POWER8+에 lqarx/stqcx. 기반 arch_cmpxchg128()을 추가하고 HAVE_CMPXCHG_DOUBLE·HAVE_ALIGNED_STRUCT_PAGE를 켜 SLUB lockless fastpath와 kmalloc_nolock()을 활성화합니다. GCC PTI __mode__ 변수 속성(버그 106895, 14.5/15.4/16.2 백포트·17.0)을 쓰고 Clang은 이슈 246292로 미지원이라 로컬 레지스터 fallback을 유지하며, v2는 PTI 변수를 익명 union으로 감싸 GCC 내부 PTI 타입이 BTF에 들어가 Clang BPF 빌드를 깨는 selftest 회귀를 피합니다.\n\n영향: 커널을 GCC vs Clang으로 powerpc64le 빌드·BPF selftest를 돌리는 도구체인 담당은 PTI 속성·BTF 상호작용과 cmpxchg128 fallback 경로가 BPF task-local storage·arena kmalloc_nolock() 실패(-ENOMEM) 및 SLUB fastpath에 직접 연결됨을 추적해야 합니다. Clang에 PTI mode 지원 전 powerpc64le BPF CI에서 fallback만으로 selftest 전체 통과 여부는 확인이 필요합니다.\n\n> GCC now supports this through the PTI mode attribute [2,3] for PowerPC\nand it will be available in the upcoming GCC 17.0.0 release and has been\nbackported to 16.2.0, 15.4.0, and 14.5.0. For older GCC \n\n[원문 확인](https://lore.kernel.org/llvm/20261210134202.1595683-1-nysal@linux.ibm.com/)\n\n> GCC uses an internal type for PTI mode, which gets included in BTF and breaks BPF program builds with Clang.\n\n[원문 확인](https://lore.kernel.org/llvm/20261210134202.1595683-1-nysal@linux.ibm.com/)\n\n**Rust VFIO PCI support**\n\n[PATCH v6 0/7]은 VFIO PCI variant용 Rust 추상화(~1582줄)를 vfio next 트리·driver-core pci-sriov-7.5-rc1·BAR len 패치에 맞춰 재게시합니다. RUST_VFIO_ABSTRACTIONS/RUST_VFIO_PCI_ABSTRACTIONS Kconfig, rust/kernel/vfio.rs·vfio/pci.rs, uaccess skip/as_ptr, PinInit 기반 Registration, IOMMUFD nullable 콜백 상수, Operations::bar_len()이 추가되고 Runtime PM은 아직 빠져 등록 동안 디바이스를 active로 유지합니다.\n\n영향: Rust-for-Linux에서 PCI passthrough·vGPU variant 드라이버를 쓰려는 팀은 VFIO Rust API 표면·Kconfig 의존성·pm_runtime helper와 generic Rust RPM 시리즈 간 중복 해소 순서가 다음 머지 블로커입니다. generic Rust runtime PM과 rust/helpers/pm_runtime.c 중복을 어느 시리즈가 먼저 머지될지는 확인이 필요합니다.\n\n> Add RUST_VFIO_ABSTRACTIONS and RUST_VFIO_PCI_ABSTRACTIONS Kconfig\n  options (Alex, Danilo) and VFIO DRIVER MAINTAINERS entries (Danilo).\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261210154611.2648364-1-xinmengs@nvidia.com/)\n\n>  rust/kernel/vfio/pci.rs         | 969 ++++++++++++++++++++++++++++++++\n 14 files changed, 1582 insertions(+), 1 deletion(-)\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261210154611.2648364-1-xinmengs@nvidia.com/)\n\n**net: phylink: keep and use MAC supported_interfaces in phylink struct**\n\n[PATCH RESEND net-next v25] 시리즈가 phylink에 MAC supported_interfaces 복사본을 두고(02/15) phylink_config 대신 pl->supported_interfaces를 쓰도록 바꾸며, 03/15는 .mac_select_pcs 대신 phylink 내부 PCS 리스트·fill_available_pcs·pcs_interfaces 비트맵으로 PCS를 고르는 경로를 추가합니다.\n\n영향: llvm@에서 추적하는 net-next v25 phylink/PCS 묶음은 fwnode PCS·RCU 보호와 함께 MAC/PCS 인터페이스 비트맵 수명 주기를 바꿔 DSA·on-SoC Ethernet 드라이버가 phylink_create/major_config 경로를 다시 맞춰야 합니다. 후보 제목은 02/15인데 관련 스레드가 03/15 PCS 패치를 가리키는 등 정리 상태는 원문 확인이 필요하며, netdev-bot이 fwnode PCS 시리즈에 fix 메타데이터 보완을 요청한 뒤 작성자 회신을 기다리는 것으로 보입니다.\n\n[원문 확인](https://lore.kernel.org/llvm/20261210123444.1105789-2-ansuelsmth@gmail.com/)\n\n[원문 확인](https://lore.kernel.org/llvm/20261210123444.1105789-3-ansuelsmth@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net: phylink supported_interfaces (02/15)",
+      "url": "https://lore.kernel.org/llvm/20261210123444.1105789-2-ansuelsmth@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: phylink internal PCS handling (03/15)",
+      "url": "https://lore.kernel.org/llvm/20261210123444.1105789-3-ansuelsmth@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "powerpc: Implement cmpxchg128() v2 cover",
+      "url": "https://lore.kernel.org/llvm/20261210134202.1595683-1-nysal@linux.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "GCC bug 106895 — PTI mode variable attribute",
+      "url": "https://gcc.gnu.org/bugzilla/show_bug.cgi?id=106895",
+      "note": "article"
+    },
+    {
+      "title": "Rust VFIO PCI support v6 cover",
+      "url": "https://lore.kernel.org/rust-for-linux/20261210154611.2648364-1-xinmengs@nvidia.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-10T18:24:57.981Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

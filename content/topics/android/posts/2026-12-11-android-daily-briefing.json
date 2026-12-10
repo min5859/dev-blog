@@ -1,0 +1,143 @@
+{
+  "id": "2026-12-11-android-daily-briefing",
+  "topic": "android",
+  "title": "2026-12-11 x86 IOMMU·ashmem — Android 커널",
+  "headline": "GKI x86 기본 strict IOMMU와 ashmem 회귀 두 건이 겹치며 wrapfd KUnit·sched-core 머지 정리가 android-mainline·16-6.12에 반영됩니다.",
+  "date": "2026-12-11",
+  "summary": "보안·안정성 측면에서는 x86 GKI strict DMA IOMMU 기본화와 ashmem unpinned 합산·mmap_prepare 회귀 수정이 눈에 띕니다. 빌드·검증 측면에서는 wrapfd/anon_inode 경로 정리와 TV AutoFDO, sched-core 머지가 ACK 추적 포인트입니다.",
+  "tags": [
+    "안드로이드",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "ANDROID: GKI: x86: Enable strict IOMMU mode by default",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Android x86/GKI 벤더·보안·IOMMU 드라이버 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/ad2eef884a7088ce5d0feaf97c9427c31d3cc51b",
+      "if": "Android x86 GKI 이미지를 빌드하거나 DMA 장치를 올린다면",
+      "do": "기본 strict IOMMU에서 장치·워크로드를 검증하고 문제 시 커널 cmdline의 iommu.strict=0 또는 장치별 sysfs로 lazy 모드를 되돌리세요",
+      "verify": "Chromebook 외 x86 Android 제품의 NVMe 고처리량 영향 재현 여부는 아직 확인이 필요합니다 — 커밋 메시지와 장치 로그를 대조하세요"
+    },
+    {
+      "title": "ANDROID: ashmem: avoid overflow when summing unpinned page counts",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "Android 프레임워크·메모리 압박·ashmem 사용자",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/95156276348a48af839866ac2abaf0008028e775",
+      "if": "다수 프로세스가 큰 sparse unpinned ashmem 영역을 동시에 쓴다면",
+      "do": "u128 내부 합산·포화 usize 노출 패치가 포함된 android-mainline 빌드로 shrinker·ioctl 경로를 스트레스 테스트하세요",
+      "verify": "동시 unpinned 합산 시 커널 패닉이 재발하지 않는지 프로덕션 유사 시나리오에서 확인하세요"
+    },
+    {
+      "title": "ANDROID: ashmem: clear .mmap_prepare in vmfile fops",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ashmem 사용자·ACK 업스트림 머지 추적 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/08a3efe1ff960a381689797f790dda3070ffe70f",
+      "if": "panic_on_warn=1에서 /dev/ashmem mmap 후 remap_file_pages()를 쓴다면",
+      "do": ".mmap_prepare 제거 커밋이 들어간 커널로 mmap·remap 회귀 테스트를 수행하세요",
+      "verify": "can_mmap_file() WARN_ON_ONCE 및 패닉이 사라졌는지 dmesg를 확인하세요"
+    },
+    {
+      "title": "Merge sched-core-2026-10-18 into android-mainline",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "android-mainline 추적·스케줄러/EAS·성능 튜닝 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/3a0360b70c6417cce6804008c11eb2fec57b54b3",
+      "if": "android-mainline 기반 단말의 스케줄링·전력·지연을 튜닝한다면",
+      "do": "sched-core-2026-10-18 머지(64커밋) 이후 steal_governor·preferred CPU·fair HRTICK 등이 제품 Kconfig에 어떻게 켜지는지 추적하세요",
+      "verify": "android16-6.12의 동일 sched-core 머지 시점과 단말별 EAS/steal_governor 활성화는 확인이 필요합니다 — 머지 커밋과 changelog를 함께 보세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ANDROID: GKI: x86: Enable strict IOMMU mode by default**\n\nAndroid GKI x86 Kconfig 기본값을 lazy IOMMU에서 strict DMA IOMMU(CONFIG_IOMMU_DEFAULT_DMA_STRICT)로 바꿉니다.\n\n영향: arm64 GKI와 같이 로그 DMA 장치의 시스템 메모리 접근을 기본 차단해 보안을 맞추며, 일반 워크로드에서 체감 성능 손실이 작다고 커밋이 명시합니다.\n\n> Change the default to strict mode (CONFIG_IOMMU_DEFAULT_DMA_STRICT=y) to make Android x86 builds on par with arm64 in protecting system memory from rogue DMA-capable devices by default.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/ad2eef884a7088ce5d0feaf97c9427c31d3cc51b)\n\n**ANDROID: ashmem: avoid overflow when summing unpinned page counts**\n\n열린 ashmem 파일의 unpinned 페이지 합을 u128로 추적하고 shrinker/ioctl에는 포화된 usize를 노출해 오버플로 패닉을 방지합니다.\n\n영향: 대형 sparse unpinned 영역이 동시에 많으면 커널 패닉이 날 수 있어 ashmem_rust shrinker 도입 이후 프로덕션 안정성에 중요합니다.\n\n> Unpinned page counts across all open ashmem files are summed in a usize, which overflows and panics when enough large sparse regions are unpinned simultaneously.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/95156276348a48af839866ac2abaf0008028e775)\n\n**ANDROID: ashmem: clear .mmap_prepare in vmfile fops**\n\nashmem vmfile fops에서 upstream shmem mmap_prepare 복사로 생긴 .mmap_prepare를 제거하고 .mmap만 사용합니다.\n\n영향: mmap 후 remap_file_pages() 시 can_mmap_file()이 WARN_ON_ONCE를 내고 panic_on_warn=1이면 패닉하므로 /dev/ashmem 접근 프로세스 전반에 영향합니다.\n\n> When both are set, can_mmap_file() raises WARN_ON_ONCE(). When panic_on_warn=1 is set, this results in a kernel panic.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/08a3efe1ff960a381689797f790dda3070ffe70f)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**ANDROID: gki_defconfig: Build with DPM watchdog**\n\nGKI gki_defconfig에 DPM 워치독을 컴파일하도록 넣되 CONFIG_DPM_WATCHDOG_ENABLED는 비워 기본 비활성으로 두고, 타임아웃 25초·경고 10초를 설정합니다.\n\n영향: 서스펜드/레줌 중 락업을 소프트웨어로 먼저 감지·덤프할 수 있으나 기본 꺼짐이라 미지원 기기에서 예기치 않은 패닉을 피하고, `pm.dpm_watchdog_enabled=1`로 옵트인할 수 있습니다.\n\n> Importantly, CONFIG_DPM_WATCHDOG_ENABLED is explicitly left unset. This ensures the watchdog is compiled into the GKI kernel but remains disabled by default\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/866c7b3e681dfe0aa213fb8d3562d383fabe24fd)\n\n**ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv**\n\nkernel_aarch64_tv 빌드에 기존 GKI aarch64 AutoFDO 프로파일(:gki/aarch64/afdo/kernel.afdo)을 적용합니다.\n\n영향: Android 16 TV(6.12.81) ABBA 측정에서 콜드/포스트 부트·런처 지연이 크게 줄고 메모리는 중립이라 TV GKI 배포 시 부트 UX 개선 신호입니다.\n\n> post_boot-kernel_to_boot_complete: -686.0 ms (90% CI -797 to -569)\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/1a18188ccd1b69e5e2c55324fdebde0d9964a78a)\n\n**ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()**\n\nRust 바인딩에 anon_inode_getfile()을 노출해 wrap 등 anon inode 파일을 singleton inode에 묶지 않고 생성할 수 있게 합니다.\n\n영향: wrapfd KUnit 및 wrap SELinux 정책 분리 전제가 되는 인프라라 android16-6.12 보안 서브시스템 Rust 테스트에 직접 영향을 줍니다.\n\n> To allow the KUnit tests to create a wrap, use anon_inode_getfile() to create a Wrap file tied to the singleton inode.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/92ccf5c725b60393656f43cba54af1d4eb1cc172)\n\n**ANDROID: rust_wrapfd: Allow creating wraps without security contexts**\n\nRust wrapfd 경로에서 anon_inode_getfile()로 SELinux 컨텍스트 없이 wrap 파일을 만들 수 있게 합니다.\n\n영향: KUnit이 kthread(커널 보안 도메인)에서 wrap을 만들 때 SELinux 권한 거부를 피해 wrapfd 테스트·검증이 가능해집니다. 프로덕션 wrapfd 경로가 여전히 create_getfile+SELinux인지는 확인이 필요합니다.\n\n> So, use the anon_inode_getfile() function to create wraps for tests, to avoid running into issues with permissions to create them.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/15e1d29ab09a90295c5457c451f13f2a1ab02656)\n\n**ANDROID: wrapfd: Allow creating wraps without security contexts**\n\nC wrapfd 구현도 테스트용 wrap 생성에 anon_inode_getfile()을 사용하도록 맞춥니다.\n\n영향: Rust 쪽과 동일한 Bug 590561996 맥락으로 KUnit wrap 생성 실패를 해소해 wrapfd 기능 회귀 테스트를 android16-6.12에서 돌릴 수 있습니다.\n\n> This is problematic when KUnit wants to create a wrap, as the kernel security domain does not have permission to do so.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/a4e5d248e277d52b624cca19a06f7bac89b736db)\n\n**Revert \"ANDROID: wrapfd_kunit: Skip tests requiring wrap creation\"**\n\nwrap 생성이 필요한 wrapfd KUnit 테스트를 건너뛰던 커밋을 되돌려 테스트를 다시 실행합니다.\n\n영향: anon_inode_getfile 기반 wrap 생성 수정과 맞물려 android16-6.12에서 wrapfd 회귀 검증 파이프라인이 복구됩니다.\n\n> The tests no longer create wraps with security contexts, so this is no longer necessary.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/30dfe50ed564f1d2248e9df067b639a477287fcc)\n\n**ANDROID: rust: add __rust_helper to ashmem helpers**\n\nashmem 관련 Rust C 헬퍼에 __rust_helper를 붙여 CONFIG_RUST_INLINE_HELPERS=y일 때 C/Rust 경계에서 인라인이 되게 합니다.\n\n영향: 인라인 실패 시 ashmem Rust 경로 성능·락dep 헬퍼 호출이 깨질 수 있어 android-mainline ashmem_rust 안정화에 필요합니다.\n\n> Without `__rust_helper`, C helpers lack `__always_inline` when `CONFIG_RUST_INLINE_HELPERS=y` and fail to inline across the C/Rust target-attribute boundary.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/92912f85648daaffa592b05f3f0e372b15033e7c)\n\n**Merge sched-core-2026-10-18 into android-mainline**\n\nandroid-mainline에 Linux tip의 sched-core-2026-10-18 태그(64커밋)를 머지해 스케줄러·EAS·fair/RT/NUMA 등 대량 업스트림 변경을 반영합니다.\n\n영향: virt/steal_governor, preferred CPU, fair HRTICK, PSI RCU wait 제거 등이 포함되어 ACK 기반 단말의 스케줄링·전력·지연 특성이 바뀔 수 있습니다.\n\n> Merge cb95904b470d (\"Merge tag 'sched-core-2026-10-18' of git://git.kernel.org/pub/scm/linux/kernel/git/tip/tip\") into android-mainline\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/3a0360b70c6417cce6804008c11eb2fec57b54b3)\n\nsteal_governor·energy-aware 스케줄링 갱신 등 태그 내용은 changelog에서도 확인할 수 있습니다.\n\n> Energy-aware scheduling updates:\n>\n>    - Implement the steal_governor, introduce preferred CPUs and\n>      steal-driven vCPU backoff (Shrikant Hegde)\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/cb95904b470d)"
+    },
+    {
+      "heading": "기타",
+      "body": "**ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv** 관련으로 phone/arm64 GKI 프로파일과 TV 프로파일 분리 유지·재생성 주기는 확인이 필요합니다.\n\n이 외 단독 분류 항목은 이번 수집 dossier에 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ANDROID: gki_defconfig: Build with DPM watchdog",
+      "url": "https://android.googlesource.com/kernel/common/+/866c7b3e681dfe0aa213fb8d3562d383fabe24fd",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: GKI: x86: Enable strict IOMMU mode by default",
+      "url": "https://android.googlesource.com/kernel/common/+/ad2eef884a7088ce5d0feaf97c9427c31d3cc51b",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv",
+      "url": "https://android.googlesource.com/kernel/common/+/1a18188ccd1b69e5e2c55324fdebde0d9964a78a",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust_wrapfd: Allow creating wraps without security contexts",
+      "url": "https://android.googlesource.com/kernel/common/+/15e1d29ab09a90295c5457c451f13f2a1ab02656",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()",
+      "url": "https://android.googlesource.com/kernel/common/+/92ccf5c725b60393656f43cba54af1d4eb1cc172",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: wrapfd: Allow creating wraps without security contexts",
+      "url": "https://android.googlesource.com/kernel/common/+/a4e5d248e277d52b624cca19a06f7bac89b736db",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: add __rust_helper to ashmem helpers",
+      "url": "https://android.googlesource.com/kernel/common/+/92912f85648daaffa592b05f3f0e372b15033e7c",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: ashmem: avoid overflow when summing unpinned page counts",
+      "url": "https://android.googlesource.com/kernel/common/+/95156276348a48af839866ac2abaf0008028e775",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: ashmem: clear .mmap_prepare in vmfile fops",
+      "url": "https://android.googlesource.com/kernel/common/+/08a3efe1ff960a381689797f790dda3070ffe70f",
+      "note": "commit"
+    },
+    {
+      "title": "Revert \"ANDROID: wrapfd_kunit: Skip tests requiring wrap creation\"",
+      "url": "https://android.googlesource.com/kernel/common/+/30dfe50ed564f1d2248e9df067b639a477287fcc",
+      "note": "commit"
+    },
+    {
+      "title": "Merge sched-core-2026-10-18 into android-mainline",
+      "url": "https://android.googlesource.com/kernel/common/+/3a0360b70c6417cce6804008c11eb2fec57b54b3",
+      "note": "commit"
+    },
+    {
+      "title": "sched-core-2026-10-18 changelog (steal_governor 등)",
+      "url": "https://android.googlesource.com/kernel/common/+/cb95904b470d",
+      "note": "changelog"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-10T18:04:54.837Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/android-newsletter-from-dossier-ko.md"
+  }
+}
