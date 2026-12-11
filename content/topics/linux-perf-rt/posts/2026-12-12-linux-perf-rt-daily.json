@@ -1,0 +1,116 @@
+{
+  "id": "2026-12-12-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-12 BPF tail콜 스택 — Perf·RT",
+  "headline": "BPF verifier tail call 스택 예약 회귀 수정안과 stmmac XDP 버퍼 한도 검사, sleepable readahead kfunc가 같은 주간에 올라왔습니다.",
+  "date": "2026-12-12",
+  "summary": "may_goto 도입 이후 tail caller용 MAX_BPF_STACK 예약이 덮어써지는 문제를 막는 bpf-next v4 보안 패치가 제출되었습니다. stmmac XSK/XDP 길이 게이팅·bpf_file_readahead kfunc·verifier 정리 패치도 리뷰 중입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "BPF",
+    "XDP",
+    "Perf·RT"
+  ],
+  "highlights": [
+    {
+      "title": "bpf: Preserve stack depth reserved for tail callers",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "BPF verifier·tail call/subprog 작성자, CONFIG_BPF_JIT_ALWAYS_ON=n 또는 bpf_jit_enable=0 배포 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261211175712.19533-1-langston@galois.com/",
+      "if": "인터프리터 또는 tail call 미지원 JIT(x86_32·arm32)에서 tail call·subprog가 소켓 필터 등 패킷 경로에 붙어 있다면",
+      "do": "백포트·빌드 옵션 영향을 추적하고 배포 전 verifier 동작을 재검토하세요",
+      "verify": "lore 스레드에서 Fixes 커밋과 영향 받는 JIT·머지·stable 백포트·CVE 여부를 확인하세요"
+    },
+    {
+      "title": "net: stmmac: bound XDP and XSK TX buffers to the descriptor length limits",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "stmmac/XDP·AF_XDP zero-copy 운영·드라이버 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261210-stmmac_xdp_tx_unmap_fix-v2-1-d0f3cd5d5ebe@oss.qualcomm.com/",
+      "if": "stmmac 위 AF_XDP zero-copy·XDP TX를 descriptor 모드별로 벤치마크·배포한다면",
+      "do": "descriptor별 최대 프레임 길이와 feature bit 선언이 일치하는지 드라이버 세대별로 점검하세요",
+      "verify": "Qualcomm 제출 패치와 AI 리뷰 스레드에서 -EOPNOTSUPP 거절 조건·NETDEV_XDP_ACT_XSK_ZEROCOPY follow-up을 확인하세요"
+    },
+    {
+      "title": "bpf: add a kfunc that starts readahead",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "sleepable BPF·kfunc·bpf_dynptr_from_file 사용자, 스택 심볼화/관측성 도구 개발자",
+      "verifyLink": "https://lore.kernel.org/bpf/20261210-b4-bpf-file-readahead-v1-0-16e5cdd35dfd@bacik.io/",
+      "if": "cold cache에서 bpf_dynptr_from_file()로 스택 심볼을 읽는 sleepable BPF를 운영한다면",
+      "do": "FUSE 대기·rcu_read_lock_trace() 정지를 피하는 readahead kfunc 설계를 프로토타입에 반영하세요",
+      "verify": "제출 스레드의 커버리지 수치 주장과 maintainer의 kfunc ABI·sleepable 제약 리뷰를 확인하세요"
+    },
+    {
+      "title": "bpf: Drop the unused state argument of sub_no_slots()",
+      "priority": "하",
+      "impactType": "runtime",
+      "affectedAudience": "BPF verifier·hidden slots/subprog 플래닝 코드 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/17d3b877820d993b91d1b404a9ad43cb6820acbc.1796973424.git.memxor@gmail.com/",
+      "if": "hidden slots·no_slots 그룹 로직을 verifier 쪽에서 유지보수한다면",
+      "do": "sub_no_slots() 시그니처 변경만 반영하고 동작 변경은 없다고 가정해 리뷰하세요",
+      "verify": "v2 08/11 패치와 11패치 시리즈 전체 머지 시 hidden slots 동작 변경 여부를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**bpf: Preserve stack depth reserved for tail callers**\n\nbpf-next v4 패치는 verifier가 tail caller용으로 잡아 두던 MAX_BPF_STACK 예약이 이후 덮어써져, 인터프리터·tail call 미지원 JIT(x86_32·arm32)에서 tail callee가 커널 스택 밖으로 쓸 수 있는 KASAN stack-out-of-bounds를 막도록 최종 stack depth를 보존합니다.\n\n영향: JIT 비활성·무JIT·구형 JIT 환경에서 tail call·subprog 조합이 네트워크 소켓 필터 등에 붙으면 패킷 경로에서 스택 오염이 날 수 있어, verifier·tail call 사용자는 백포트·빌드 옵션 영향을 바로 봐야 합니다.\n\n> A tail call reuses the caller's stack space. The verifier initially reserves MAX_BPF_STACK for a tail caller, but this value is later overwritten.\n\nbpf-next 머지·stable/LTS 백포트·공식 CVE 할당 여부는 확인이 필요합니다.\n\n[원문 확인](https://lore.kernel.org/bpf/20261211175712.19533-1-langston@galois.com/)\n\n**net: stmmac: bound XDP and XSK TX buffers to the descriptor length limits**\n\nstmmac가 XSK TX·XDP 프레임 길이를 descriptor buffer 한도(stmmac_xdp_max_buf_len)에 맞추도록 검사하고, chunk가 descriptor 필드보다 크면 -EOPNOTSUPP로 풀 바인딩을 거부합니다. AI 리뷰는 legacy normal descriptor에서 유효한 AF_XDP UMEM이 모두 거절되는데도 NETDEV_XDP_ACT_XSK_ZEROCOPY를 계속 광고한다고 지적합니다.\n\n영향: stmmac 위 AF_XDP zero-copy·XDP TX를 쓰는 팀은 descriptor 모드별 최대 길이와 feature bit 불일치로 배포·벤치마크가 깨질 수 있어, 하드웨어 세대별 capability 게이팅을 추적해야 합니다.\n\n> bound XDP and XSK TX buffers to the descriptor length limits\n\n> every valid AF_XDP UMEM pool is now rejected with -EOPNOTSUPP. stmmac_dvr_probe() still unconditionally sets NETDEV_XDP_ACT_XSK_ZEROCOPY\n\nNETDEV_XDP_ACT_XSK_ZEROCOPY 게이팅 follow-up 패치 제출 여부는 확인이 필요합니다.\n\n[원문 확인](https://lore.kernel.org/bpf/20261210-stmmac_xdp_tx_unmap_fix-v2-1-d0f3cd5d5ebe@oss.qualcomm.com/)\n\n[원문 확인](https://lore.kernel.org/bpf/sashiko-outbox-264007@kernel.org/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**bpf: Drop the unused state argument of sub_no_slots()**\n\nverifier helper sub_no_slots()에서 쓰이지 않는 verifier state 인자와 관련 주석을 제거하는 정리 패치(v2 시리즈 08/11)입니다. hidden slots·no_slots 그룹 동작은 그대로 두고 시그니처만 단순화합니다.\n\n영향: hidden slots 추적 로직을 다루는 verifier 유지보수자에게 노이즈 없는 API가 되며, 후속 패치 리뷰 시 의도치 않은 state 의존을 줄입니다.\n\n> sub_no_slots() takes the verifier state that made a subprog lose its hidden slots, but never uses it.\n\n[원문 확인](https://lore.kernel.org/bpf/17d3b877820d993b91d1b404a9ad43cb6820acbc.1796973424.git.memxor@gmail.com/)\n\n**bpf: add a kfunc that starts readahead**\n\nsleepable BPF가 bpf_dynptr_from_file()로 심볼을 읽을 때 FUSE 대기·rcu_read_lock_trace() 정지를 피하기 위해 bpf_file_readahead() kfunc를 추가해 readahead(2)처럼 백그라운드 readahead를 걸고 나중에 재시도하게 합니다.\n\n영향: 비특권 systing류 스택 심볼화·sleepable tracing에서 cold cache 시 심볼 누락과 kprobe detach 지연을 동시에 줄이는 helper 설계 포인트입니다.\n\n> So add bpf_file_readahead(), which has a worker start readahead, just like readahead(2), and let the program try again later. With this we have symbols for 98% of the frames.\n\nkfunc ABI·sleepable 제약에 대한 maintainer 리뷰 의견과 FUSE 외 blockless FS 범위는 확인이 필요합니다.\n\n[원문 확인](https://lore.kernel.org/bpf/20261210-b4-bpf-file-readahead-v1-0-16e5cdd35dfd@bacik.io/)"
+    },
+    {
+      "heading": "기타",
+      "body": "sleepable readahead 동기로 제출 메일이 언급하는 systing(비 root 실행 목표) 참고:\n\n> I want systing to run without root.\n\n[원문 확인](https://github.com/josefbacik/systing)"
+    }
+  ],
+  "confidence": {
+    "level": "medium",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. tail call 스택 패치 일부 인용은 원문 검증이 완료되지 않았으므로, 중요한 판단 전에는 링크된 lore 스레드를 직접 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "bpf: Preserve stack depth reserved for tail callers",
+      "url": "https://lore.kernel.org/bpf/20261211175712.19533-1-langston@galois.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: Drop the unused state argument of sub_no_slots()",
+      "url": "https://lore.kernel.org/bpf/17d3b877820d993b91d1b404a9ad43cb6820acbc.1796973424.git.memxor@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: add a kfunc that starts readahead",
+      "url": "https://lore.kernel.org/bpf/20261210-b4-bpf-file-readahead-v1-0-16e5cdd35dfd@bacik.io/",
+      "note": "thread"
+    },
+    {
+      "title": "systing",
+      "url": "https://github.com/josefbacik/systing",
+      "note": "article"
+    },
+    {
+      "title": "net: stmmac bound XDP and XSK TX buffers",
+      "url": "https://lore.kernel.org/bpf/20261210-stmmac_xdp_tx_unmap_fix-v2-1-d0f3cd5d5ebe@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac XSK zerocopy AI review",
+      "url": "https://lore.kernel.org/bpf/sashiko-outbox-264007@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-11T18:29:12.842Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

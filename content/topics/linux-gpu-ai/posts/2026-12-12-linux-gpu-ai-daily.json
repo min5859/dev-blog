@@ -1,0 +1,135 @@
+{
+  "id": "2026-12-12-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-12 Panthor perf·fault — GPU·AI",
+  "headline": "Panthor v9 성능 카운터 uAPI와 CVE-2025-14818 연계 fault 로그 수정이 동시에 논의되며, drm vblank 복구·대기 경로 회귀 패치도 이어집니다.",
+  "date": "2026-12-12",
+  "summary": "Arm Panthor는 펌웨어 기반 Mali 성능 카운터 샘플링과 SHAREABILITY/CACHEABILITY fault 시 신뢰할 수 없는 FAULT_ADDRESS 제거를 제안했습니다. drm 코어는 vblank restore의 수십억 프레임 점프·vblank off 대기 스톨을 고치고, sun4i 제로 레이어 거부와 mode_config hw_reset 훅이 리뷰 중입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "drm",
+    "GPU"
+  ],
+  "highlights": [
+    {
+      "title": "drm/panthor: Performance counter implementation with single manual client support",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/panthor·Mesa Panthor·Mali 성능 분석 도구 담당",
+      "verifyLink": "https://patchew.org/linux/20261211-panthor-performance-counters-v9-0-7d063d245dc3@arm.com/",
+      "if": "Mesa(libGPUCounters)·게임 엔진·유저 공간 전력 모델이 Panthor KMD 카운터 레이아웃과 ioctl 세션 의미에 의존한다면",
+      "do": "v9의 CAP_PERFMON·단일 명시 클라이언트·accumulation 설계와 panthor_drm.h 확장을 Mesa MR 35024와 함께 맞추세요.",
+      "verify": "cover letter와 panthor_perf.c diff를 patchew에서 읽고, 다중 동시 샘플 세션 기본값·머지 전 uAPI 축소 여부는 maintainer 합의를 확인하세요."
+    },
+    {
+      "title": "drm/panthor: Ignore FAULT_ADDRESS on SHAREABILITY and CACHEABILITY faults.",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "drm/panthor·Arm Mali/Immortalis 플랫폼 보안·드라이버 담당",
+      "verifyLink": "https://patchew.org/linux/20261211174144.259762-1-liviu.dudau@arm.com/",
+      "if": "Immortalis·Mali 플랫폼에서 GPU fault 로그와 CVE-2025-14818 완화 경로를 추적한다면",
+      "do": "arch_major별 조건과 v15 이전 SHAREABILITY/CACHEABILITY fault 시 FAULT_ADDRESS 0 처리 패치를 stable 백포트 후보와 함께 검토하세요.",
+      "verify": "패치 스레드와 CVE 원문을 대조하고, 로그 제로화만으로 충분한지는 Arm 권고(112525) 대비 여부를 추가로 확인하세요."
+    },
+    {
+      "title": "drm/vblank: Fix vblank count jumps from early restore timestamps",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/vblank·Intel i915 PSR·X Present/vsync 스택 담당",
+      "verifyLink": "https://patchew.org/linux/20261211-vblank-restore-signed-v1-1-577106b6ecd7@gmail.com/",
+      "if": "Intel PSR1 등에서 Present/vblank MSC가 영구히 어긋나 디스플레이가 멈춘다면",
+      "do": "drm_vblank_restore()의 s64 diff_ns·frames==-1 처리 수정을 i915 PSR 경로와 코어 vblank 복구에 반영할 stable cherry-pick을 추적하세요.",
+      "verify": "patchew 커밋 메시지의 재현 시나리오를 확인하고, gitlab i915 이슈 15621 maintainer 코멘트·Fixes d0bb96b4be69 일정은 별도로 확인하세요."
+    },
+    {
+      "title": "drm/vblank: Stop drm_crtc_wait_one_vblank() when vblank is turned off",
+      "priority": "중",
+      "impactType": "backport",
+      "affectedAudience": "drm/vblank·fbdev client·suspend/reset 경로를 다루는 KMS 드라이버 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/amd-gfx/20261126085528.820182-2-Prike.Liang@amd.com/T/",
+      "if": "suspend/GPU reset 중 fbdev damage worker·FBIO_WAITFORVSYNC가 1초 스톨과 spurious WARN을 남긴다면",
+      "do": "!vblank->enabled 조건으로 -EINVAL 조기 반환하는 drm_vblank.c 수정과 e858ef4ccce9의 linux-7.3.y 백포트 요청을 함께 보세요.",
+      "verify": "패치 시리즈 원문을 읽고, e858ef4ccce9의 mainline 머지·7.4-rc7 포함 여부는 로컬 트리·공식 릴리스 태그에서 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**drm/vblank: Stop drm_crtc_wait_one_vblank() when vblank is turned off**\n\n패치 시리즈는 drm_crtc_wait_one_vblank() wait 조건에 !READ_ONCE(vblank->enabled)를 넣어 vblank off 시 1초 timeout WARN 대신 -EINVAL로 빠져나가게 하고, 2026-12-11 작성자는 커밋 e858ef4ccce9의 linux-7.3.y stable 백포트를 요청했습니다.\n\n영향: fbdev damage worker·FBIO_WAITFORVSYNC가 suspend/GPU reset 중 vblank가 꺼지면 불필요한 1초 스톨과 spurious WARN이 남으므로 drm_vblank.c 수정과 stable·7.4 반영 시점을 알아야 합니다.\n\n> Make drm_crtc_wait_one_vblank() also stop waiting when vblank is turned off, and return -EINVAL\n\n[원문 확인](https://lore-kernel.gnuweeb.org/amd-gfx/20261126085528.820182-2-Prike.Liang@amd.com/T/)\n\n> I'd like to get e858ef4ccce9 backported to linux-7.3.y once it reaches mainline.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/amd-gfx/MW4SPRMB002593B24F2A6521EF3F4662FB532@MW4SPRMB0025.namprd12.prod.outlook.com/)\n\ne858ef4ccce9의 torvalds/master 머지 여부와 7.4-rc7 포함 여부는 이 수집에서 확인하지 못했습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/panthor: Ignore FAULT_ADDRESS on SHAREABILITY and CACHEABILITY faults.**\n\n제안 패치는 panthor_gpu_irq_handler()에서 GPU_SHAREABILITY_FAULT·GPU_CACHEABILITY_FAULT 시 v15 이전에서 신뢰할 수 없는 GPU_FAULT_ADDR를 0으로 만든 뒤 drm_warn에 출력합니다.\n\n영향: CVE-2025-14818(Arm Mali·Immortalis 물리 주소 노출)과 연관된 Panthor fault 로그 경로이므로 arch_major별 조건·stable 백포트 범위를 추적해야 합니다.\n\n> On GPUs before v15 the FAULT_ADDRESS information reported when a SHAREABILITY or CACHEABILITY fault occurs is corrupted\n\n[원문 확인](https://patchew.org/linux/20261211174144.259762-1-liviu.dudau@arm.com/)\n\n> An unprivileged local process can cause the affected Arm GPUs to disclose physical addresses during GPU processing.\n\n[원문 확인](https://www.cve.org/CVERecord?id=CVE-2025-14818)\n\n리뷰는 조건을 arch_major < 15로 한정하고 SYS_SHAREABILITY_FAULT 처리 여부를 질문했으며, 로그 제로화만으로 CVE 완화가 충분한지는 Arm 권고(112525)와 대조하지 못했습니다.\n\n**drm/vblank: Fix vblank count jumps from early restore timestamps**\n\n패치는 drm_vblank_restore()가 타임스탬프 차이를 u64로 계산해 음수가 wrap되면 DIV_ROUND_CLOSEST_ULL()이 수십억 프레임 점프를 만들던 문제를 s64·DIV_S64_ROUND_CLOSEST로 고치고 frames==-1은 놓친 vblank 0으로 처리합니다.\n\n영향: Intel PSR1에서 음수 한 프레임 차이가 Present/vblank 대기 MSC를 영구히 놓치게 해 화면이 멈추므로, i915·코어 vblank 복구 경로와 stable 백포트를 함께 봐야 합니다.\n\n> The vblank counter then jumps forward by billions of frames (e.g. 2875957030 at 165 Hz).\n\n[원문 확인](https://patchew.org/linux/20261211-vblank-restore-signed-v1-1-577106b6ecd7@gmail.com/)\n\n> A diff of -1 thus means no vblanks were missed.\n\n[원문 확인](https://patchew.org/linux/20261211-vblank-restore-signed-v1-1-577106b6ecd7@gmail.com/)\n\n**drm/sun4i: reject zero-sized layer**\n\nv3 패치는 sun4i_backend_plane_is_supported()에서 crtc_w/crtc_h가 0인 atomic plane을 거부해 sun4i_frontend_update_coord()의 0 나눗셈을 막고, 2026-12-11 Jernej Škrabec Acked-by를 받았습니다.\n\n영향: Allwinner sun4i KMS는 frontend atomic 경로에서만 제로 destination이 도달하므로 오류·악의 userspace commit과 Fixes: 96180dde23b7 stable 후보를 함께 추적해야 합니다.\n\n> Reject zero-sized layers in sun4i_backend_plane_is_supported().\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg662534.html)\n\n> Acked-by: Jernej Skrabec <jernej.skrabec@gmail.com>\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/-2ZO5ZBmQ7qa7OyovqcHjQ@gmail.com/)\n\nmainline 머지·추가 Reviewed-by 수집 여부는 패치워크/트리 커밋을 아직 확인하지 못했습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/panthor: Performance counter implementation with single manual client support**\n\nv9 3패치 시리즈는 Panthor에 펌웨어 기반 Mali 성능 카운터 샘플링, GPU별 커널 오프셋 테이블, PERF_SESSION_* ioctl·eventfd·공유 ring buffer uAPI(panthor_drm.h +2761줄)를 추가하고 v6 대비 미구현 uAPI는 제거했습니다.\n\n영향: Mesa(libGPUCounters)·게임 엔진·유저 공간 전력 모델은 KMD 카운터 버퍼 레이아웃과 ioctl 세션 의미에 의존하므로 v9의 CAP_PERFMON·단일 명시 클라이언트·accumulation 설계를 미리 맞춰야 합니다.\n\n> Samples are requested via an explicit PERF_SESSION_SAMPLE ioctl. When the request round trips back to the KMD, an eventfd is signaled\n\n[원문 확인](https://patchew.org/linux/20261211-panthor-performance-counters-v9-0-7d063d245dc3@arm.com/)\n\n> drivers/gpu/drm/panthor/panthor_perf.c     | 2064 ++++++++++++++++++++++++++++\n\n[원문 확인](https://patchew.org/linux/20261211-panthor-performance-counters-v9-0-7d063d245dc3@arm.com/)\n\n다중 동시 샘플 세션이 기본 활성화되는지, v9 uAPI가 머지 전에 또 줄어드는지는 maintainer 합의를 아직 확인하지 못했습니다.\n\n**drm/mode-config: Introduce hw_reset hook**\n\ndrm-state-readout v11 08/30은 drm_mode_config_funcs.hw_reset()을 추가해 hardware state readout 실패 시 소프트웨어 state 생성 전에 HW만 알려진 상태로 리셋할 수 있게 하고, 09/30은 drm_mode_config_helper_hw_reset() 기본 구현을 제공합니다.\n\n영향: atomic probe 초기화·readout fallback KMS 드라이버는 hw_reset 호출 순서와 DRM_MODESET_LOCK_ALL 안에서의 락 계약, legacy drm_mode_config_reset() 문서와의 정합성을 리뷰에서 확인해야 합니다.\n\n> Introduce a new hw_reset hook in drm_mode_config_funcs that only performs the hardware reset, without allocating any software state.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/20261211-drm-state-readout-v11-8-7f0b26824fa4@kernel.org/)\n\n> Provide drm_mode_config_helper_hw_reset() as a default implementation of &drm_mode_config_funcs.hw_reset\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/20261211-drm-state-readout-v11-9-7f0b26824fa4@kernel.org/)\n\nSashiko가 지적한 kernel-doc와 drm_mode_config_reset() 동작 모순이 v11에서 해소됐는지는 해당 리뷰 스레드 전문을 확인하지 못했습니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/panthor: Performance counter implementation v9",
+      "url": "https://patchew.org/linux/20261211-panthor-performance-counters-v9-0-7d063d245dc3@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/panthor: Ignore FAULT_ADDRESS on SHAREABILITY and CACHEABILITY faults",
+      "url": "https://patchew.org/linux/20261211174144.259762-1-liviu.dudau@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "CVE-2025-14818",
+      "url": "https://www.cve.org/CVERecord?id=CVE-2025-14818",
+      "note": "cve"
+    },
+    {
+      "title": "drm/vblank: Fix vblank count jumps from early restore timestamps",
+      "url": "https://patchew.org/linux/20261211-vblank-restore-signed-v1-1-577106b6ecd7@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/sun4i: reject zero-sized layer v3",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg662534.html",
+      "note": "thread"
+    },
+    {
+      "title": "drm/sun4i: Jernej Ack",
+      "url": "https://lore-kernel.gnuweeb.org/all/-2ZO5ZBmQ7qa7OyovqcHjQ@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/mode-config: Introduce hw_reset hook",
+      "url": "https://lore-kernel.gnuweeb.org/all/20261211-drm-state-readout-v11-8-7f0b26824fa4@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm_mode_config_helper_hw_reset",
+      "url": "https://lore-kernel.gnuweeb.org/all/20261211-drm-state-readout-v11-9-7f0b26824fa4@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/vblank: Stop wait when vblank off PATCH 1/3",
+      "url": "https://lore-kernel.gnuweeb.org/amd-gfx/20261126085528.820182-2-Prike.Liang@amd.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "stable backport request e858ef4ccce9",
+      "url": "https://lore-kernel.gnuweeb.org/amd-gfx/MW4SPRMB002593B24F2A6521EF3F4662FB532@MW4SPRMB0025.namprd12.prod.outlook.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-11T18:35:42.770Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
