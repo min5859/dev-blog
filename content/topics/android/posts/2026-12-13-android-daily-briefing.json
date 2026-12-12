@@ -1,0 +1,141 @@
+{
+  "id": "2026-12-13-android-daily-briefing",
+  "topic": "android",
+  "title": "2026-12-13 wrapfd·Binder 보안 — Android 커널",
+  "headline": "ACK mainline에서 wrapfd KUnit·메모리 안전 경로가 정비되고, android16-6.12에 Rust Binder 32비트 보안 백포트가 이어졌습니다.",
+  "date": "2026-12-13",
+  "summary": "Rust anon_inode·wrapfd 테스트 생성 경로와 dma-buf copy_within()으로 커널 내 wrapfd 검증·안전성이 강화되었습니다. TV GKI AutoFDO와 Rust wrapfd KUnit 훅 export 등 빌드·성능 측면도 함께 갱신되었습니다.",
+  "tags": [
+    "안드로이드",
+    "커널",
+    "wrapfd",
+    "Rust Binder",
+    "GKI"
+  ],
+  "highlights": [
+    {
+      "title": "Rust dma-buf CpuAccess::copy_within()",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Rust in-kernel·wrapfd·dmabuf 소비 드라이버 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/fda9be17c594af0fff859008bd08ece885dfe8bf",
+      "if": "wrapfd direct-I/O 완료 경로에서 dmabuf vmap 버퍼를 in-place로 다루는 경우라면",
+      "do": "bounds-checked copy_within() 반영 커밋이 ACK mainline 트리에 포함됐는지 확인하세요.",
+      "verify": "커밋 본문에서 raw memmove unsafe 블록 제거 여부를 원문 링크로 대조하세요."
+    },
+    {
+      "title": "rust_binder refcount u64 백포트",
+      "priority": "상",
+      "impactType": "backport",
+      "affectedAudience": "android16-6.12 ACK 백포트 담당, 32비트 Rust Binder 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/0268bcf24e0f373252b4c2d299aa900fe8ea729c",
+      "if": "android16-6.12에서 32비트 플랫폼 Rust Binder를 쓰는 제품이라면",
+      "do": "node/handle refcount u64 전환 및 UAPI 포화 처리 백포트를 벤더 커널에 cherry-pick 했는지 점검하세요.",
+      "verify": "BC_ACQUIRE·BC_INCREFS 반복 시 overflow 관련 커밋 인용문을 upstream 스레드와 함께 확인하세요."
+    },
+    {
+      "title": "BinderWriteRead 버퍼 크기 clamp",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "android16-6.12 Rust Binder·32비트 IPC 보안 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/e59035d87f4aac68baaed80bca57981e69e514e3",
+      "if": "32비트 userspace Binder IPC 표면을 검증하는 보안·회귀 테스트를 운영 중이라면",
+      "do": "usize::MAX clamp 및 read_consumed 재계산 패치가 android16-6.12 라인에 들어갔는지 확인하세요.",
+      "verify": "패치 메일 스레드와 커밋 메시지에서 4GiB 이상 길이 truncate 설명을 대조하세요."
+    },
+    {
+      "title": "wrapfd selftest mincore() 전환",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "wrapfd selftest·ACK 테스트 인프라 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/c7d5f19db4931f09bc9b1b792e305b071c0e56ac",
+      "if": "wrapfd userspace selftest CI 로그에 segfault 관련 커널 노이즈가 보인다면",
+      "do": "fork() 시나리오가 mincore() 기반 매핑 검사로 바뀐 커밋을 받아 재실행하세요.",
+      "verify": "Fixes로 연결된 wrapfd fork VMA 비복사 커밋과 함께 원문을 읽으세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()**\n\nRust anon_inode 바인딩에 anon_inode_getfile() 경로를 추가해 Wrap 파일을 싱글톤 익명 inode에 묶어 생성할 수 있게 했습니다.\n\n영향: KUnit이 커널 SELinux 도메인에서 Wrap을 만들 수 없던 제약을 풀어 wrapfd 등 보안 기능의 커널 내 단위 테스트를 ACK mainline에서 돌릴 수 있습니다.\n\n> KUnit tests run in the context of kthreads, which are in the kernel security domain, which is not allowed to create Wraps, per Android's SELinux policy.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/7043ed70286d55148d7bb0cd1b87f52a24f247ab)\n\n**ANDROID: rust_wrapfd: Allow creating wraps without security contexts**\n\nwrapfd 테스트용 Wrap 생성 시 anon_inode_create_getfile() 대신 anon_inode_getfile()을 사용해 별도 security context 없이 Wrap을 만들도록 변경했습니다.\n\n영향: 프로덕션 경로의 SELinux 기반 Wrap 접근 제어는 유지하면서, 권한 부족으로 실패하던 KUnit wrapfd 테스트를 안정적으로 실행할 수 있습니다.\n\n> So, use the anon_inode_getfile() function to create wraps for tests, to avoid running into issues with permissions to create them.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/6f5b4e6ded09cc63801609fd8e9b9bc20e93b016)\n\n**ANDROID: selftests: wrapfd: Use mincore() to detect if a mapping is present**\n\nwrapfd userspace selftest의 fork() 시나리오에서 SIGSEGV 유발 대신 mincore()로 매핑 존재 여부를 검사하도록 바꿨습니다.\n\n영향: 기능 검증은 유지하면서 커널 로그의 segfault 노이즈를 줄여 wrapfd 회귀 테스트 신뢰도와 CI 로그 가독성을 높입니다.\n\n> While functional, it has the unfortunate side-effect of producing a not so pretty error message in the kernel logs.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/c7d5f19db4931f09bc9b1b792e305b071c0e56ac)\n\n**ANDROID: rust: dma-buf: add CpuAccess::copy_within()**\n\nRust dma-buf CpuAccess에 bounds-checked copy_within()을 추가하고 wrapfd IoContext::complete()의 raw memmove unsafe 블록을 이 API로 대체했습니다.\n\n영향: dmabuf vmap 버퍼 in-place 이동 시 경계 검사가 들어가 메모리 안전성이 좋아지고, wrapfd direct-I/O 완료 경로의 잠재적 OOB 위험을 줄입니다.\n\n> Add a bounds-checked copy_within() method to CpuAccess and use it in wrapfd to eliminate this unsafe block.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/fda9be17c594af0fff859008bd08ece885dfe8bf)\n\n**BACKPORT: FROMGIT: rust_binder: clamp write_read buffer sizes to usize::MAX**\n\nBinderWriteRead 버퍼 크기를 usize로 캐스트할 때 32비트에서 4GiB 이상 길이가 잘리는 문제를 막기 위해 usize::MAX로 clamp하고 read_consumed를 clamp된 길이 기준으로 계산합니다.\n\n영향: 악의적 또는 버그 있는 userspace가 거대 buffer length로 read_consumed를 부풀려 Binder 트랜잭션 상태를 교란할 수 있는 32비트 전용 취약 클래스를 줄입니다.\n\n> casting BinderWriteRead buffer sizes to usize silently truncates lengths of 4 GiB or more modulo 2^32.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/e59035d87f4aac68baaed80bca57981e69e514e3)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv**\n\n기존 GKI aarch64 AutoFDO 프로파일(:gki/aarch64/afdo/kernel.afdo)을 kernel_aarch64_tv 타깃 빌드에 활성화했습니다. 일반 휴대폰용 kernel_aarch64 GKI에 동일 프로파일이 자동 적용되는지는 이번 dossier 기준으로 확인이 필요합니다.\n\n영향: Android 16 TV(6.12) GKI 이미지에서 콜드/포스트 부팅 및 런처 지표가 크게 개선된 것으로 측정되어, TV 제품 라인 ACK 빌드 튜닝에 직접적인 성능 이득이 있습니다.\n\n> post_boot-kernel_to_boot_complete: -686.0 ms (90% CI -797 to -569)\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/1a18188ccd1b69e5e2c55324fdebde0d9964a78a)\n\n**ANDROID: rust: wrapfd: Add hooks for the wrapfd KUnit test**\n\nCONFIG_ANDROID_WRAPFD_KUNIT_TEST 시 Rust wrapfd 드라이버가 legacy C와 동일한 create_wrapfd()/empty_wrapfd() 훅을 EXPORT_SYMBOL_NS_GPL로 내보내도록 했습니다.\n\n영향: GKI에서 Rust wrapfd(CONFIG_ANDROID_WRAPFD=y)만 빌드될 때 KUnit이 심볼을 찾지 못하던 문제를 해결해 Rust/C wrapfd 구현을 한 테스트 스위트로 검증할 수 있습니다.\n\n> only the legacy C driver implements and exports them, so the test module cannot resolve them when GKI builds the Rust driver\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/2f6beaf2445ef8f8f6e7818e609311b96bd4f326)\n\n**BACKPORT: FROMGIT: rust_binder: use u64 for node and handle reference counts**\n\nandroid16-6.12에 rust_binder의 node/handle refcount 필드를 usize에서 u64로 바꾸고 UAPI에 보고하는 카운트는 u32::MAX로 포화시킵니다.\n\n영향: 32비트에서 BC_ACQUIRE/BC_INCREFS 반복으로 refcount usize 오버플로우가 panic 또는 카운트 손상을 일으킬 수 있어, Rust Binder 사용 32비트 ACK 디바이스의 IPC 안정성·보안에 중요합니다.\n\n> an unprivileged process can overflow them using repeated BC_ACQUIRE or BC_INCREFS commands.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/0268bcf24e0f373252b4c2d299aa900fe8ea729c)\n\n**BACKPORT: FROMGIT: rust_binder: align scatter-gather buffers to u64**\n\nrust_binder claim_next()가 32비트에서 4바이트 ptr_align 대신 scatter-gather 버퍼 길이를 항상 64비트 정렬로 맞추도록 수정했습니다.\n\n영향: userspace와 C Binder가 가정하는 8바이트 SG 정렬과 커널 Rust 구현이 어긋나 버퍼 크기 계산·트랜잭션이 깨질 수 있어, 32비트 IPC 호환성 회귀를 막습니다.\n\n> when userspace computes the buffers_size, it assumes the kernel will always use 8-byte alignment.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/6c9f1fbda683c095e89520c648022a26113d68bb)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()",
+      "url": "https://android.googlesource.com/kernel/common/+/7043ed70286d55148d7bb0cd1b87f52a24f247ab",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust_wrapfd: Allow creating wraps without security contexts",
+      "url": "https://android.googlesource.com/kernel/common/+/6f5b4e6ded09cc63801609fd8e9b9bc20e93b016",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv",
+      "url": "https://android.googlesource.com/kernel/common/+/1a18188ccd1b69e5e2c55324fdebde0d9964a78a",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: selftests: wrapfd: Use mincore() to detect if a mapping is present",
+      "url": "https://android.googlesource.com/kernel/common/+/c7d5f19db4931f09bc9b1b792e305b071c0e56ac",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: wrapfd: Add hooks for the wrapfd KUnit test",
+      "url": "https://android.googlesource.com/kernel/common/+/2f6beaf2445ef8f8f6e7818e609311b96bd4f326",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: dma-buf: add CpuAccess::copy_within()",
+      "url": "https://android.googlesource.com/kernel/common/+/fda9be17c594af0fff859008bd08ece885dfe8bf",
+      "note": "commit"
+    },
+    {
+      "title": "BACKPORT: FROMGIT: rust_binder: use u64 for node and handle reference counts",
+      "url": "https://android.googlesource.com/kernel/common/+/0268bcf24e0f373252b4c2d299aa900fe8ea729c",
+      "note": "commit"
+    },
+    {
+      "title": "rust_binder: use u64 for node and handle reference counts",
+      "url": "https://patch.msgid.link/20261126-binder-32bit-fixes-v1-5-22fc21baf6f8@google.com",
+      "note": "thread"
+    },
+    {
+      "title": "BACKPORT: FROMGIT: rust_binder: align scatter-gather buffers to u64",
+      "url": "https://android.googlesource.com/kernel/common/+/6c9f1fbda683c095e89520c648022a26113d68bb",
+      "note": "commit"
+    },
+    {
+      "title": "BACKPORT: FROMGIT: rust_binder: clamp write_read buffer sizes to usize::MAX",
+      "url": "https://android.googlesource.com/kernel/common/+/e59035d87f4aac68baaed80bca57981e69e514e3",
+      "note": "commit"
+    },
+    {
+      "title": "rust_binder: clamp write_read buffer sizes to usize::MAX",
+      "url": "https://patch.msgid.link/20261126-binder-32bit-fixes-v1-2-22fc21baf6f8@google.com",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-12T18:03:05.562Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/android-newsletter-from-dossier-ko.md"
+  }
+}

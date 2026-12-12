@@ -1,0 +1,156 @@
+{
+  "id": "2026-12-13-linux-daily-briefing",
+  "topic": "linux",
+  "title": "2026-12-13 Xen·TCP 회귀 신호 — 리눅스 개발",
+  "headline": "메인라인은 안정화 단계에 있고, 메일링 리스트에는 가상화 grant 누수와 TCP zerocopy 한계로 스토리지·NIC가 깨질 수 있는 수정안이 올라왔습니다.",
+  "date": "2026-12-13",
+  "summary": "Xen pvcalls와 TCP folio refcount 제한이 겹치는 경로에서 무결성·재개 실패 회귀를 막는 패치가 LKML에 제안되었습니다. kernel.org 기준 mainline 7.4-rc6·stable 7.3.8·5.10.276(EOL) 상태는 유지됩니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "회귀",
+    "가상화",
+    "릴리스"
+  ],
+  "highlights": [
+    {
+      "title": "xen/pvcalls grant 정리",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Xen/가상화 개발자, 클라우드 하이퍼바이저 유지보수자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/lkml/20261212174841.1056612-2-oss.patchbox@gmail.com/raw",
+      "if": "Xen pvcalls 프론트 경로를 다루는 경우",
+      "do": "실패 경로 grant 종료 패치 제안을 추적하고 배포 반영 전략을 세우세요",
+      "verify": "아래 lore 원문 스레드에서 커밋 메시지와 재현 설명을 확인하세요"
+    },
+    {
+      "title": "TCP folio 한도 시 복사 fallback",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "네트워킹 스택 개발자, NVMe/TCP·스토리지 스택 엔지니어, stable 백포트 담당자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/lkml/20261211172730.32051-1-mason@kernel.org/raw",
+      "if": "NVMe/TCP 등 TCP zerocopy·folio refcount 환경을 운영한다면",
+      "do": "제안 패치와 Fixes 커밋을 메인라인 머지 여부와 함께 모니터하세요",
+      "verify": "Mason 제안 스레드 원문에서 nvme-tcp 손상 시나리오를 읽어보세요"
+    },
+    {
+      "title": "atlantic resume PCI 복원",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "네트워크 드라이버 개발자, 데이터센터/데스크톱 전원관리 담당자, stable 백포트 검토자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/lkml/CADjP6_DcFfzn3MvzurrSkXAoA=ybCQeGkV-_7JqCYXHj1fPjrQ@mail.gmail.com/raw",
+      "if": "Aquantia/Marvell Atlantic NIC suspend·resume을 쓰는 경우",
+      "do": "중복 pci_restore_state 제거 패치 검토와 필요 시 드라이버 재로드 우회를 준비하세요",
+      "verify": "LKML 패치 원문에서 suspend 중단 시 BAR 덮어쓰기 설명을 확인하세요"
+    },
+    {
+      "title": "5.10 LTS 공식 EOL",
+      "priority": "중",
+      "impactType": "release",
+      "affectedAudience": "5.10 LTS 기반 임베디드·엔터프라이즈 배포 담당자, 보안 대응팀",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/stable/2026120143-singular-viewer-6494@gregkh/T/",
+      "if": "아직 5.10.y 공식 stable을 기대하는 제품이라면",
+      "do": "지원 중 LTS 또는 벤더 포크로 이전 일정을 확정하세요",
+      "verify": "Greg K-H 안내 메일과 kernel.org finger_banner EOL 표기를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**5.10.276 longterm · EOL**\n\n2026-12-01 Greg Kroah-Hartman가 Linux 5.10.276을 마지막 5.10.y 릴리스로 발표했고 5.10 안정 트리는 EOL로 전환되었으며, ChangeLog-5.10.276에는 약 260건의 업스트림 백포트가 포함된다.\n\n영향: 5.10 LTS를 계속 쓰는 제품·배포판은 더 이상 공식 stable 업데이트를 받지 못하므로 지원 중인 LTS나 벤더 포크로 이전 계획이 필요하다.\n\n> Note, this is the LAST 5.10.y kernel release.  The 5.10.y kernel tree is now end-of-life.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/stable/2026120143-singular-viewer-6494@gregkh/T/)\n\n**7.4-rc6 mainline**\n\n어제와 같이 kernel.org finger_banner 기준 최신 mainline은 7.4-rc6이며, 2026-12-06 공개분이 그대로 최신이다.\n\n영향: 메인라인을 추적하는 일정·7.5 풀 리퀘스트 시점 안내는 이전 공지와 동일하게 유효하다.\n\n> The latest mainline version of the Linux kernel is: 7.4-rc6\n\n[원문 확인](https://www.kernel.org/finger_banner)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**xen/pvcalls: end the ring grants when create_active() fails**\n\nxen/pvcalls-front 패치는 create_active() 실패 시 정리되지 않은 17개 페이지 grant 참조를 종료해, 백엔드가 재사용된 페이지를 계속 매핑할 수 있는 경로를 막는다.\n\n영향: Xen pvcalls 프론트엔드에서 grant 참조 누수는 게스트 메모리 오염으로 이어질 수 있어 Xen 가상화 스택과 보안·안정성 검증에 중요하다. 머지·stable 백포트 여부는 본 수집에서 확인하지 않았습니다.\n\n> the refs leak, and the backend can still map the pages after they are reused.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/20261212174841.1056612-2-oss.patchbox@gmail.com/raw)\n\n**tcp: fall back to a copy at the folio refcount limit**\n\nChris Mason 제안 패치는 folio refcount 한도 페이지를 TCP가 splice하지 못할 때 -EFAULT로 끝내지 않고 복사 경로로 넘어가도록 net/ipv4/tcp.c를 수정한다.\n\n영향: skb folio refcount 제한과 zerocopy가 겹치는 환경에서 NVMe-oF/TCP 등 스토리지 스택 무결성과 TCP 발신 경로에 영향을 준다. mainline 머지 여부는 확인되지 않았으며, UDP 등 다른 프로토콜은 별도 한도 실패가 남을 수 있다고 작성자가 밝혔습니다.\n\n> nvme-tcp corrupts data on disk when writing a page that has reached the folio refcount limit.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/20261211172730.32051-1-mason@kernel.org/raw)\n\n**atlantic: drop redundant PCI state restore in atl_resume_common**\n\nnet: atlantic 드라이버가 atl_resume_common()에서 중복 pci_set_power_state()/pci_restore_state() 호출을 제거한다.\n\n영향: Atlantic NIC에서 간헐적 suspend 실패 후 NIC가 재로드 전까지 동작하지 않는 회귀를 막는 수정으로, 전원관리·네트워크 안정성 담당자에게 중요하다. 2026-12-13 시점 mainline·stable 머지 여부는 확인하지 않았습니다.\n\n> a -ETIMEDOUT (-110) resume failure that leaves the NIC unusable until driver reload and PCI reset.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/CADjP6_DcFfzn3MvzurrSkXAoA=ybCQeGkV-_7JqCYXHj1fPjrQ@mail.gmail.com/raw)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**7.3.8 stable**\n\n어제와 같이 Greg Kroah-Hartman가 2026-12-06 Linux 7.3.8을 릴리스했고 finger_banner 최신 stable·7.3.y는 7.3.8이다. ChangeLog-7.3.8에는 약 742건의 업스트림 백포트가 포함된다.\n\n영향: 7.3.y 추적 배포의 최신 기준점이며, 개별 CVE 대응 목록은 ChangeLog 전체를 CVE 기준으로 분류하지 않아 여기서는 단정하지 않습니다.\n\n> I'm announcing the release of the 7.3.8 kernel.\n\n[원문 확인](https://lwn.net/Articles/1111655/)\n\n**hugetlb_vmemmap: page table update hooks and re-enable HVO on s390**\n\nHeiko Carstens v2 7패치 시리즈는 generic HugeTLB vmemmap 최적화가 s390에서 꺼졌던 ARCH_WANT_OPTIMIZE_HUGETLB_VMEMMAP을 pte/pmd 업데이트 훅과 s390 교체 구현으로 다시 켠다. 12월 12일 Luiz Capitulino는 Muchun Song 수정 적용 후 hmm-test WARNING이 사라지고 테스트가 통과했다고 보고했다.\n\n영향: s390에서 HugeTLB 메모리 오버헤드를 줄이는 HVO를 안전하게 복구하는 작업으로 mm·s390 담당자에게 중요하다. Linus 트리 머지 여부는 확인하지 않았습니다.\n\n> On s390, modifying a live valid translation entry directly into another valid entry via plain stores violates architecture rules\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-mm/20261210124226.101196B24-hca@linux.ibm.com/T/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**next-20261209 linux-next**\n\n2026-12-09 Mark Brown이 linux-next 스냅샷 next-20261209를 게시했고 Linus 트리 대비 비머지 커밋은 17,540건이며 전일 대비 여러 서브시스템 트리에서 머지 충돌이 보고되었다.\n\n영향: 차기 머지 윈도 후보 통합 상태의 일일 벤치마크로 서브시스템 개발자와 CI·빌드 게이트 담당자가 참조한다.\n\n> The latest linux-next version of the Linux kernel is: next-20261209\n\n[원문 확인](https://www.kernel.org/finger_banner)\n\n자동 리뷰 봇 알림만 있는 Atlantic 관련 후보는 본문 패치와 중복되어 이번 수집에서 제외했습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Linux 7.4-rc6 announcement (Linus Torvalds)",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/06/1496",
+      "note": "thread"
+    },
+    {
+      "title": "kernel.org finger_banner",
+      "url": "https://www.kernel.org/finger_banner",
+      "note": "article"
+    },
+    {
+      "title": "Linux 7.3.8 release (LWN)",
+      "url": "https://lwn.net/Articles/1111655/",
+      "note": "thread"
+    },
+    {
+      "title": "ChangeLog-7.3.8",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.8",
+      "note": "changelog"
+    },
+    {
+      "title": "linux-next next-20261209 (Mark Brown)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-next/axmDDVcVhs1Fvv6B@sirena.org.uk/t/",
+      "note": "thread"
+    },
+    {
+      "title": "Linux 5.10.276 final 5.10.y (Greg K-H)",
+      "url": "https://lore-kernel.gnuweeb.org/stable/2026120143-singular-viewer-6494@gregkh/T/",
+      "note": "thread"
+    },
+    {
+      "title": "ChangeLog-5.10.276",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.10.276",
+      "note": "changelog"
+    },
+    {
+      "title": "net: atlantic — atl_resume_common PCI restore",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/CADjP6_DcFfzn3MvzurrSkXAoA=ybCQeGkV-_7JqCYXHj1fPjrQ@mail.gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "tcp: fall back to a copy at the folio refcount limit",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261211172730.32051-1-mason@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "xen/pvcalls: grant cleanup on create_active() failure",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261212174841.1056612-2-oss.patchbox@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "hugetlb_vmemmap HVO on s390 (cover letter)",
+      "url": "https://lore-kernel.gnuweeb.org/linux-mm/20261210124226.101196B24-hca@linux.ibm.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "hugetlb_vmemmap — Luiz Capitulino test report",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/ca8e0c31-6035-465c-b7d0-a4b770cc5b1b@linux.dev/raw",
+      "note": "thread"
+    },
+    {
+      "title": "linux-next tag next-20261209",
+      "url": "https://gitlab.com/linux-kernel/linux-next/-/tags/next-20261209",
+      "note": "changelog"
+    },
+    {
+      "title": "Linux 7.4-rc6 release announce",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kernel-announce/20261206230359.release-7.4-rc6@kdist.linux.kernel.org/T/",
+      "note": "changelog"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-12T18:01:47.007Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-newsletter-from-dossier-ko.md"
+  }
+}

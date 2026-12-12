@@ -1,0 +1,123 @@
+{
+  "id": "2026-12-13-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-13 Rust memcg·SCTP — Linux 툴체인",
+  "headline": "rust_binder memcg 과금과 SCTP sysctl 미초기화 수정이 Rust·LLVM 빌드 표면을 동시에 건드립니다.",
+  "date": "2026-12-13",
+  "summary": "Alice Ryhl의 rust_binder memcg 2패치와 Ian Rogers SCTP sysctl v4가 커널 crate·네트워크 보안 쪽 툴체인 신호입니다. ath9k const 표기와 drm/tyr reset 인프라는 clang/GCC CI와 Rust DRM 참조 구현을 보강합니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "rust_binder: charge allocated pages to memcg",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust-for-Linux kernel crate·rust_binder·memcg 연동을 추적하는 담당자",
+      "verifyLink": "https://lists.openwall.net/linux-kernel/2026/12/12/413",
+      "if": "rust_binder VMA 페이지 과금이나 `Page::drop()` 시맨틱 변경이 여러분의 Rust 커널 코드에 닿는다면",
+      "do": "Shakeel Butt memcg 선행 패치 의존성과 `Page::alloc_page_memcg()`/`put_page()` 경로를 패치 시리즈와 대조하세요",
+      "verify": "Greg Kroah-Hartman의 char-misc 트리 질의에 대한 maintainer 응답과 실제 머지 경로를 스레드에서 확인하세요"
+    },
+    {
+      "title": "sctp: Fix uninitialized new_value in custom sysctl handlers",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "SCTP·netdev 유지보수 및 LLVM=1·-Wconditional-uninitialized 빌드/selftest 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/netdev/20261211171106.2775243-1-irogers@google.com/t/",
+      "if": "LLVM=1 W=1 또는 SCTP sysctl selftest를 돌리는 CI를 맡고 있다면",
+      "do": "v4 패치 적용 후 allyesconfig·QEMU sysctl 스트레스 결과를 팀 빌드 설정에 반영하세요",
+      "verify": "net 트리 v4 리뷰·머지 일정과 sysctl.c 외 READ_ONCE() 후속 범위는 아직 확인이 필요합니다"
+    },
+    {
+      "title": "drm/tyr: GPU reset infrastructure",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/tyr 및 Rust DRM workqueue·MMIO 게이팅을 추적하는 드라이버 작성자",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/cover.1797054767.git.work@onurozkan.dev/",
+      "if": "Rust DRM에서 reset 중 MMIO 게이팅 패턴을 참고하거나 drm-rust-next 소비 드라이버를 작성 중이라면",
+      "do": "ScopedWork v5·clock typestate v7 선행 머지 순서를 v10 cover letter와 맞춰 보세요",
+      "verify": "reset source 연결 후속 시리즈와 drm-rust-next 통합 일정은 아직 공개되지 않았을 수 있으니 cover letter를 따라가세요"
+    },
+    {
+      "title": "wifi: ath9k: mark static lookup tables as const",
+      "priority": "하",
+      "impactType": "build",
+      "affectedAudience": "ath9k·linux-wireless 유지보수 및 Clang/GCC allyesconfig CI 담당",
+      "verifyLink": "https://kernelthread.org/t/20261212014331.730781-1-rosenp@gmail.com",
+      "if": "wireless 드라이버에서 read-only 테이블을 clang/GCC 양쪽 CI로 검증해야 한다면",
+      "do": "v3 const 표기가 잘못된 쓰기를 빌드 오류로 막는지 로컬 LLVM=1·GCC 빌드를 한 번 돌려 보세요",
+      "verify": "ath-next 트리 머지 일정과 리뷰 피드백은 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**sctp: Fix uninitialized new_value in custom sysctl handlers**\n\nIan Rogers v4는 다섯 SCTP sysctl 핸들러가 초기화되지 않은 `new_value` 스택을 `proc_dointvec()`에 넘기던 문제를 고치고, 무시된 쓰기에서 설정이 0으로 리셋되거나 스택 유출이 나던 경로를 막습니다. Clang `-Wconditional-uninitialized`로 발견했으며 LLVM=1 W=1로 검증했습니다.\n\n영향: Clang `-Werror`/allyesconfig 빌드가 sysctl 경로의 미초기화 변수를 노출했고, 런타임에서는 SCTP-AUTH 비활성화·UDP 터널 소켓 파괴·정보 유출이 가능해 LLVM 커널 CI와 네트워크 스택 보안에 직결됩니다.\n\n> Build-tested with LLVM=1 W=1 (-Werror) and -Wconditional-uninitialized.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20261211171106.2775243-1-irogers@google.com/t/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**rust_binder: charge allocated pages to memcg**\n\nAlice Ryhl 2패치 시리즈는 `Page::alloc_page_memcg()`를 추가하고 `Page::drop()`을 `put_page()`로 바꾼 뒤, rust_binder가 수신 프로세스 `mm_struct`에 binder VMA 페이지를 memcg에 과금하도록 합니다. Greg Kroah-Hartman이 2026-12-12 char-misc 트리 경로 가능 여부를 문의했습니다.\n\n영향: Rust kernel crate의 페이지·memcg API와 Android binder Rust 드라이버가 맞물리며, `Page::drop` 시맨틱 변경은 memcg 과금을 쓰는 다른 Rust 코드 경로에도 영향을 줍니다.\n\n> What's the status of this, can I take it through the char-misc tree, or does it go through some other way?\n\n[원문 확인](https://lists.openwall.net/linux-kernel/2026/12/12/413)\n\n**drm/tyr: GPU reset infrastructure**\n\nOnur Özkan v10(2패치)이 Tyr Rust DRM 드라이버에 전용 workqueue·reset 상태 추적, SRCU 기반 hardware gate로 reset 중 MMIO 차단, teardown 시 reset 작업 drain을 추가합니다. reset 소스 연결은 후속 패치로 남깁니다.\n\n영향: Rust workqueue(ScopedWork v5)·clock typestate v7에 맞춘 reset/HwGate 패턴이 drm-rust-next 소비자 드라이버의 표준 참고 구현이 됩니다.\n\n> This is the initial reset infrastructure only. It is not wired to a reset source yet as those will follow in separate work.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/cover.1797054767.git.work@onurozkan.dev/)\n\n**wifi: ath9k: mark static lookup tables as const**\n\nRosen Penev v3는 ath9k `PN9Data`·`bits_per_symbol` 조회 테이블을 `const`로 표시해 잘못된 쓰기를 컴파일 오류로 막으며, GCC·clang 모두에서 생성 코드는 변하지 않는다고 설명합니다.\n\n영향: LLVM=1·clang 경고/정적 분석 파이프라인에서도 안전한 read-only 데이터 표기를 문서화하고, 향후 실수로 tx99·프레임 길이 계산 테이블이 변형되는 것을 빌드 단계에서 차단합니다.\n\n> Mark both const to document that and have the compiler enforce it: a future write through either name now fails to build instead of silently changing the tx99 payload\n\n[원문 확인](https://kernelthread.org/t/20261212014331.730781-1-rosenp@gmail.com)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Greg Kroah-Hartman char-misc 트리 질의",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/12/413",
+      "note": "thread"
+    },
+    {
+      "title": "Page::alloc_page_memcg 및 put_page drop 경로",
+      "url": "https://lists.openwall.net/linux-kernel/2026/10/16/1764",
+      "note": "thread"
+    },
+    {
+      "title": "Shakeel Butt memcg 패치 의존성",
+      "url": "https://lore-kernel.gnuweeb.org/all/atSC0lHwc7N_6rVv@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "ath9k 조회 테이블 const v3",
+      "url": "https://kernelthread.org/t/20261212014331.730781-1-rosenp@gmail.com",
+      "note": "thread"
+    },
+    {
+      "title": "syzbot/patchew ath9k 패치",
+      "url": "https://ci.syzbot.org/patches/d3207014-6cb0-44d7-8cf3-a7ca907d79dd",
+      "note": "article"
+    },
+    {
+      "title": "drm/tyr GPU reset infrastructure v10",
+      "url": "https://lore.kernel.org/rust-for-linux/cover.1797054767.git.work@onurozkan.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "SCTP sysctl uninitialized new_value v4 (patchew)",
+      "url": "https://patchew.org/linux/20261211171106.2775243-1-irogers@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "SCTP sysctl v4 LLVM=1 빌드 검증",
+      "url": "https://lore-kernel.gnuweeb.org/netdev/20261211171106.2775243-1-irogers@google.com/t/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-12T18:16:07.703Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

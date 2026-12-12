@@ -1,0 +1,180 @@
+{
+  "id": "2026-12-13-linux-distro-stable-daily",
+  "topic": "linux-distro-stable",
+  "title": "2026-12-13 SMB·USB stable 큐 — 배포·스테이블",
+  "headline": "stable 큐에 ipheth·CIFS·ksmbd 보안 백포트가 몰리고, 7.3.8 xhci 회귀와 Pinebook Pro 전원 차단 회귀가 배포 QA 우선 과제로 보고되었습니다.",
+  "date": "2026-12-13",
+  "summary": "iPhone USB 테더링(ipheth) carrier_work UAF와 SMB 클라이언트·ksmbd 다건 UAF·심볼릭 링크 검증 백포트가 lore-stable에 올라왔습니다. 동시에 7.3.8 xhci ep0 정리와 RK808 power-off 우선순위 변경이 각각 게임패드 동글·Rockchip 보드 shutdown 회귀로 이어졌다는 보고가 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "스테이블",
+    "배포"
+  ],
+  "highlights": [
+    {
+      "title": "net: usb: ipheth carrier_work UAF",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "CONFIG_USB_IPHETH 사용 배포·모바일 테더링·USB 네트워크 드라이버 유지보수 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/all/sashiko-outbox-265813@kernel.org/t/",
+      "if": "iPhone USB 테더링(ipheth)을 쓰는 이미지에서 unplug·링크 다운 시나리오를 운영한다면",
+      "do": "6.6.y stable 백포트 합류 여부를 ChangeLog로 추적하고 open/close 게이트 수정을 패키지에 반영하세요",
+      "verify": "lore-stable 스레드와 upstream 커밋 fde39b8a5217에서 carrier_work 재-arm 경로를 대조하세요"
+    },
+    {
+      "title": "smb: client cifs_check_trans2 UAF·버퍼 누수",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "cifs.ko·SMB 마운트를 쓰는 배포 보안·스토리지 담당",
+      "verifyLink": "https://github.com/torvalds/linux/commit/730d0bb19507b9e19c2fe5343109ac618e2fbce5",
+      "if": "CIFS/SMB1 마운트를 허용하는 데스크톱·NAS 클라이언트를 배포한다면",
+      "do": "upstream 730d0bb19507 stable 시리즈 백포트를 보안 업데이트 큐에 올리세요",
+      "verify": "stable 제출 스레드와 커밋 본문에서 malformed secondary TRANS2 중단 로직을 확인하세요"
+    },
+    {
+      "title": "Pinebook Pro RK808 완전 전원 차단 회귀",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "RK808/RK8xx PMIC·UEFI arm64 보드·Pinebook Pro 클래스 배포 유지보수 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/lkml/DNIX5J7TLMLW.26H2DY7MLVKW7@cknow-tech.com/T/",
+      "if": "7.3.6 이상 stable을 Rockchip RK808 보드에 배포한다면",
+      "do": "완전 shutdown 실패 재현을 QA에 넣고 stable 백포트 일정은 확인 필요 상태로 두세요",
+      "verify": "#regzbot 스레드에서 128115b520c6 도입 회귀와 efi_power_off 우선순위를 원문으로 확인하세요"
+    },
+    {
+      "title": "7.3.8 xhci GameSir/Zikway XInput 모드 전환 실패",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "7.3.y stable·롤링 배포 USB/xHCI·데스크톱 하드웨어 QA 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/stable/394c5518-a492-4bcb-8ddd-3918505873c3@gmail.com/",
+      "if": "7.3.8 tracking 배포에서 GameSir/Zikway 2.4G 동글을 쓴다면",
+      "do": "7.3.7 대비 -19 즉시 실패·HID 폴백 여부를 하드웨어 QA로 재현하세요",
+      "verify": "stable@ 회귀 스레드와 7.3.8 changelog의 xhci ep0 정리 항목을 함께 대조하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: usb: ipheth: fix carrier_work UAF on disconnect**\n\nstable 큐에 upstream fde39b8a5217의 6.6.y 백포트가 올라왔으며, TX URB 오류 경로가 인터페이스 down 이후에도 carrier_work를 재-arm해 disconnect 뒤 slab UAF가 발생하므로 open/close에서 work 재-arm을 게이트합니다.\n\n영향: iPhone USB 테더링(ipheth)을 쓰는 데스크톱·임베디드 이미지에서 unplug/링크 다운 시 커널 메모리 손상으로 이어질 수 있어 LTS·stable 백포트 우선순위가 높습니다.\n\n> commit fde39b8a521780391fb4e5bda2c0aa4928947f12 upstream.\n>\n> In both cases free_netdev() frees the netdev while carrier_work is\n> still pending\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/sashiko-outbox-265813@kernel.org/t/)\n\n**net: atlantic: drop redundant PCI state restore in atl_resume_common**\n\nsuspend 경로가 pci_save_state()를 호출하지 않는데 resume에서 pci_restore_state()를 무조건 호출해, 중단된 suspend 뒤 BAR/COMMAND가 0으로 덮어써지는 문제를 막기 위해 atl_resume_common()의 중복 PCI 복원을 제거하는 stable 대상 패치입니다.\n\n영향: Aquantia/Marvell atlantic NIC를 쓰는 서버·워크스테이션에서 sporadic resume 실패 시 NIC가 -ETIMEDOUT로 죽고 드라이버 재로드 전까지 복구되지 않을 수 있습니다.\n\n> Drop the redundant calls from\n> atl_resume_common().\n>\n> Fixes: 8aaa112a57c1 (\"net: atlantic: refactoring pm logic\")\n\n[원문 확인](https://patchew.org/linux/CADjP6._5FDcFfzn3MvzurrSkXAoA=ybCQeGkV-._5F7JqCYXHj1fPjrQ@mail.gmail.com/)\n\n**net/smc: reject CLC ACCEPT with version greater than SMC_V2**\n\nstable 제출은 hdr.version > SMC_V2인 CLC ACCEPT를 smc_connect_check_aclc()에서 SMC_CLC_DECL_VERSMISMAT으로 거절해 TCP 폴백하게 하며, V2 setup 블록이 건너뛰어진 채 ISM V1 슬롯(0)을 고르던 NULL 역참조 경로를 막는 것으로 설명됩니다(백포트 태그·브랜치는 미발표, 원문 인용 검증은 확인 필요).\n\n영향: SMC-D/SMC-R를 켠 IBM Z·Linux on Z 또는 SMC 루프백 테스트 이미지에서 악성·오동작 피어 한 패킷으로 커널 panic까지 갈 수 있어 stable 백포트가 배포 hardening에 직결될 수 있습니다.\n\n> reject any CLC ACCEPT with aclc->hdr.version > SMC_V2 in\n> smc_connect_check_aclc() with SMC_CLC_DECL_VERSMISMAT so the client\n> sends a CLC DECLINE and falls back to TCP.\n\n[원문 확인](https://lore.kernel.org/stable/20261212181528.2778191-1-arsenova@a7snv.com/)\n\n**smb: client: fix UAF and buffer leak in cifs_check_trans2() for malformed secondary T2**\n\nupstream 730d0bb19507 stable 백포트는 multiRsp 상태에서 잘못된 secondary TRANS2가 오면 mid->resp_buf를 덮어쓰지 않고 malformed 트랜잭션을 즉시 중단해 demux 스레드와 사용자 스레드 간 UAF·버퍼 누수를 막습니다.\n\n영향: CIFS/SMB1 마운트를 허용하는 데스크톱·NAS 클라이언트 이미지에서 악성 서버 응답으로 커널 UAF가 날 수 있어 enterprise 배포의 SMB 클라이언트 패키지 동기화에 중요합니다.\n\n> the demux thread reuses it for the next packet, resulting in a use-after-free.\n\n[원문 확인](https://github.com/torvalds/linux/commit/730d0bb19507b9e19c2fe5343109ac618e2fbce5)\n\n**ksmbd: fix share_conf UAF in tree_conn disconnect**\n\nupstream 5258572aa5fd stable 백포트는 SMB3 multichannel에서 SESSION_LOGOFF가 한 연결만 idle로 만들 때 share_conf를 너무 일찍 put하지 않도록 tree_conn 해제와 share_conf 해제 시점을 마지막 참조 드롭과 맞춥니다.\n\n영향: in-kernel SMB 서버(ksmbd)를 켠 배포·테스트 이미지에서 동시 다중 채널 로그오프 시 커널 UAF로 서비스 중단이 가능합니다.\n\n> The disconnect path frees share_conf while those requests\n> are still walking work->tcon->share_conf, causing a use-after-free.\n\n[원문 확인](https://github.com/torvalds/linux/commit/5258572aa5fd5a7ed01b123b28241e0281b6fb9b)\n\n**smb: client: validate absolute native symlink targets before NT fixups**\n\nupstream 23c240d9509e stable 백포트는 symlinkroot 없이 절대 경로 symlink 타깃을 NT 드라이브 prefix 없이 처리할 때 plen 언더플로·버퍼 오버플로가 나는 경로를 prefix 검증으로 막습니다.\n\n영향: 마운트된 SMB 공유에 쓰기 권한이 있는 로컬 사용자가 기본 설정으로 커널 메모리 corruption을 유발할 수 있어 클라이언트 패키지 백포트가 배포 보안 큐에 들어갑니다.\n\n> A user with write access to a mounted share\n> can trigger these bugs with default settings.\n\n[원문 확인](https://github.com/torvalds/linux/commit/23c240d9509e15f72e4112fc95f0160ab32ec430)\n\n**[REGRESSION] mfd: rk8xx: Pinebook Pro fails to power off completely since v7.3.6**\n\n7.3.6에서 128115b520c6이 rk808_power_off()를 atomic power-off 단계(SYS_OFF_PRIO 192)로 옮기면서 UEFI efi_power_off(225)가 먼저 PSCI system-off에 걸려 RK808 I2C 전원 차단이 실행되지 않아 Pinebook Pro·NanoPi-R5S 등에서 완전 shutdown이 깨졌습니다.\n\n영향: Debian arm64·Rockchip 보드 이미지가 7.3.6+ stable을 받으면 ‘꺼진 것처럼’ 보이지만 배터리가 소모되는 회귀가 생겨 배포 핫픽스·우선순위 조정이 필요합니다.\n\n> #regzbot introduced: 128115b520c6b61afbffd01809cfc3e8cbb78516\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/DNIX5J7TLMLW.26H2DY7MLVKW7@cknow-tech.com/T/)\n\n**[REGRESSION] v7.3.8: xhci Xbox-mode switch of GameSir/Zikway dongle fails**\n\n7.3.8 changelog의 xhci ep0 정리 백포트(6895dbdc19d9 등) 이후 GameSir/Zikway 동글의 XInput 재열거 중 첫 CONFIGURATION 읽기가 -110 대신 즉시 -19로 실패해 HID 폴백 모드로 떨어지는 회귀가 stable@에 보고되었습니다.\n\n영향: Arch 등 7.3.8 tracking 배포 사용자에게 게임패드·특수 HID 동글이 xpad 대신 제한된 HID 모드로 잡혀 기능 회귀가 생깁니다.\n\n> On 7.3.8 (7.3.8-arch1-1) the same read fails immediately with -19,\n> about 0.1 ms after the device is announced.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/stable/394c5518-a492-4bcb-8ddd-3918505873c3@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Linux 7.3.8 stable 릴리스 공지",
+      "url": "https://lwn.net/Articles/1111655/",
+      "note": "changelog"
+    },
+    {
+      "title": "ipheth 6.6.y stable 백포트 스레드",
+      "url": "https://lore-kernel.gnuweeb.org/all/sashiko-outbox-265813@kernel.org/t/",
+      "note": "thread"
+    },
+    {
+      "title": "ipheth upstream 커밋",
+      "url": "https://github.com/torvalds/linux/commit/fde39b8a521780391fb4e5bda2c0aa4928947f12",
+      "note": "commit"
+    },
+    {
+      "title": "Linux 5.10.276 마지막 longterm",
+      "url": "https://lwn.net/Articles/1110636/",
+      "note": "changelog"
+    },
+    {
+      "title": "Linux 5.15.227 마지막 longterm",
+      "url": "https://lwn.net/Articles/1110635/",
+      "note": "changelog"
+    },
+    {
+      "title": "net: atlantic PCI resume 패치",
+      "url": "https://patchew.org/linux/CADjP6._5FDcFfzn3MvzurrSkXAoA=ybCQeGkV-._5F7JqCYXHj1fPjrQ@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "atlantic stable 시리즈 syzbot",
+      "url": "https://ci.syzbot.org/series/e8d066f1-de68-4e29-ba8d-e0d37789a4bc",
+      "note": "thread"
+    },
+    {
+      "title": "net/smc CLC ACCEPT stable 제출",
+      "url": "https://lore.kernel.org/stable/20261212181528.2778191-1-arsenova@a7snv.com/",
+      "note": "thread"
+    },
+    {
+      "title": "af_smc.c mainline 참조",
+      "url": "https://github.com/torvalds/linux/blob/master/net/smc/af_smc.c",
+      "note": "commit"
+    },
+    {
+      "title": "cifs_check_trans2 upstream 커밋",
+      "url": "https://github.com/torvalds/linux/commit/730d0bb19507b9e19c2fe5343109ac618e2fbce5",
+      "note": "commit"
+    },
+    {
+      "title": "cifs_check_trans2 stable 제출",
+      "url": "https://lore.kernel.org/stable/20261212180501.42439-1-ihopenre@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "ksmbd share_conf UAF 커밋",
+      "url": "https://github.com/torvalds/linux/commit/5258572aa5fd5a7ed01b123b28241e0281b6fb9b",
+      "note": "commit"
+    },
+    {
+      "title": "ksmbd stable 제출",
+      "url": "https://lore.kernel.org/stable/20261212180747.46456-1-ihopenre@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "cifs native symlink 검증 커밋",
+      "url": "https://github.com/torvalds/linux/commit/23c240d9509e15f72e4112fc95f0160ab32ec430",
+      "note": "commit"
+    },
+    {
+      "title": "cifs symlink stable 제출",
+      "url": "https://lore.kernel.org/stable/20261212175922.34092-1-ihopenre@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Linux 6.1.194 longterm",
+      "url": "https://lwn.net/Articles/1111659/",
+      "note": "changelog"
+    },
+    {
+      "title": "Pinebook Pro rk8xx 회귀",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/DNIX5J7TLMLW.26H2DY7MLVKW7@cknow-tech.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "efi_power_off 우선순위 기사",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/12/164",
+      "note": "article"
+    },
+    {
+      "title": "xhci GameSir/Zikway 7.3.8 회귀",
+      "url": "https://lore-kernel.gnuweeb.org/stable/394c5518-a492-4bcb-8ddd-3918505873c3@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-12T18:19:42.962Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

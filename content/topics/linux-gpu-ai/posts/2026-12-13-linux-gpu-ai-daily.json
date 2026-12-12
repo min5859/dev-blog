@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-13-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-13 arm64 eGPU VRAM — GPU·AI 렌즈",
+  "headline": "arm64 BAR VRAM 접근을 I/O 헬퍼로 정리하고, V3D·mgag200·meson 회귀 패치와 DCE 11.0 64 bpp capability 조정이 dri-devel에 올라왔습니다.",
+  "date": "2026-12-13",
+  "summary": "Thunderbolt 외장 GPU와 Apple Silicon+eGPU 조합을 겨냥한 radeon/amdgpu VRAM 접근 수정이 핵심이며, CVE-2026-74638 대응 6.12.y V3D 백포트와 display·teardown race 수정이 함께 제출되었습니다. 일부 항목은 compile-test만 되었거나 stable pick·실기 검증은 아직 확인이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "drm",
+    "amdgpu",
+    "gpu"
+  ],
+  "highlights": [
+    {
+      "title": "drm/radeon·amdgpu: arm64 VRAM에 I/O 접근자 사용",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "drm/radeon·drm/amdgpu 유지보수자, arm64+eGPU/Thunderbolt GPU 통합 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261212-patchdrop-drm-radeon-use-i-o-accessors-for-the-vce-gl54y-v1-0-141d39615d7d@aurorasilicon.org/",
+      "if": "arm64에서 Thunderbolt 외장 AMDGPU/radeon 통합이나 VCE·HPD EOP·UVD·GART 경로를 다룬다면",
+      "do": "PCI BAR로 매핑된 VRAM에 plain memset/memcpy 대신 memset_io·memcpy_toio·writel 등 I/O 헬퍼 경로로 맞춰 두세요",
+      "verify": "cover letter와 7파일 diff를 읽고 amd-staging 부팅 검증 한계와 upstream 머지 후 Apple Silicon 하드웨어 회귀 여부를 추적하세요"
+    },
+    {
+      "title": "V3D scheduler timeout — CVE-2026-74638용 6.12.y 백포트",
+      "priority": "상",
+      "impactType": "backport",
+      "affectedAudience": "drm/v3d·Raspberry Pi/BCM GPU 스택·stable kernel 릴리스 관리자",
+      "verifyLink": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg664111.html",
+      "if": "6.12 LTS나 Raspberry Pi 계열에서 V3D GPU hang·UI freeze를 추적한다면",
+      "do": "ordered timeout workqueue(reset_wq)와 스케줄러 초기화 실패 전파 수정 2커밋 백포트 제출 내용을 stable 관점에서 검토하세요",
+      "verify": "CVE-2026-74638 원문과 cover letter를 대조하고, 6.12.y stable-queue pick 여부와 QEMU 외 런타임 검증 공개 여부를 확인하세요"
+    },
+    {
+      "title": "drm/amd/display: DCE 11.0에서 64 bpp 포맷 광고 중단",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/amd/display·amdgpu_dm·Carrizo/Stoney 계열 레거시 iGPU 사용자·QA",
+      "verifyLink": "https://patchew.org/linux/20261212-dce11-64bpp-v1-0-ffb9ccb42dd4@etsu.edu/",
+      "if": "Carrizo(DCE 11.0)에서 KMS plane format이나 fp16·16 bpc unorm 동작을 QA한다면",
+      "do": "잘못된 색·검은 화면을 막기 위해 plane capability와 amdgpu_dm_plane_get_plane_formats()에서 64 bpp 광고가 빠지는 방향을 반영하세요",
+      "verify": "Stoney·다른 pipe 미검증과 dc_plane_cap 통일 대안이 maintainer 피드백에 따라 바뀔 수 있으니 스레드를 따라가세요"
+    },
+    {
+      "title": "drm/mgag200: teardown 전 connector polling 중지",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/mgag200·drm probe helper·connector polling을 쓰는 레거시 DRM 드라이버 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261212144128.218809-1-23159100078@stu.xidian.edu.cn/T/",
+      "if": "probe 실패·PCI remove 후 delayed poll work가 남는 use-after-free 클래스 이슈를 본다면",
+      "do": "등록 실패·remove 경로에서 output_poll_work 동기 취소 후 drm_kms_helper_poll_fini() 순서를 v2 패치대로 맞춰 보세요",
+      "verify": "Sashiko 리뷰의 poll_fini와 열린 DRM fd probe race 논의를 읽고 mgag200만으로 race가 닫히는지 판단 전 원문을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**V3D scheduler timeout fix for 6.12.y**\n\nCVE-2026-74638 대응으로 6.12.y에 V3D 스케줄러 초기화 실패 전파 수정과 모든 큐가 공유하는 ordered timeout workqueue(reset_wq)를 도입하는 2커밋 백포트가 제출되었습니다.\n\n영향: V3D 전역 reset과 동시 timeout 핸들러가 스케줄러 credit를 깨뜨려 GPU hang/UI freeze를 일으킬 수 있어 Raspberry Pi 등 6.12 LTS 트리에 조기 백포트가 필요합니다.\n\n> Two upstream commits for CVE-2026-74638 on 6.12.y. V3D resets globally, and with timeout handlers running concurrently a reset from one queue can leave another queue's scheduler credits broken\n\n[원문 확인](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg664111.html)\n\n**drm/mgag200: Stop connector polling before device teardown**\n\nmgag200은 drm_dev_register 실패와 PCI remove 시 output_poll_work를 동기 취소한 뒤 drm_kms_helper_poll_fini()를 호출해 connector polling이 장치 수명을 넘지 않게 합니다.\n\n영향: 등록 실패·제거 후에도 delayed poll work가 남으면 use-after-free 클래스 버그로 이어질 수 있어 probe-helper race 논의와 맞물린 teardown 순서 이슈입니다.\n\n> Disable the delayed work and wait for it to finish on both teardown paths. Call drm_kms_helper_poll_fini() to finish polling cleanup. On removal, do this after drm_dev_unregister()\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261212144128.218809-1-23159100078@stu.xidian.edu.cn/T/)\n\n**drm/meson: encoder_cvbs: assign priv before drm_bridge_add()**\n\nmeson_encoder_cvbs_probe()에서 meson_encoder_cvbs->priv 할당을 drm_bridge_add() 앞으로 옮겨 bridge_list에 올라간 직후 callback이 NULL priv를 dereference하지 않게 합니다.\n\n영향: 전역 bridge_list 조회가 probe 중 짧은 창에서 가능해 race 시 oops가 나며, Fixes 318ba02cd8a8 이후 bridge publication 순서 버그를 닫는 패치입니다.\n\n> BUG: KASAN: null-ptr-deref in meson_encoder_cvbs_get_modes+0x32/0xb0 [meson_drm]\n\n[원문 확인](https://patchew.org/linux/20261212150211.3838439-1-yuanfuxie@stu.pku.edu.cn/)\n\n제출 패치는 QEMU에서 timeout 경로 런타임 검증 없이 빌드만 했으며, 6.12.y stable-queue 실제 pick 여부는 확인하지 못했습니다. meson은 in-tree에서는 probe 창이 짧아 out-of-tree kretprobe로만 재현이 확인되었다고 하며, maintainer의 Fixes/backport 범위는 미확인입니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/radeon and amdgpu: fix CPU accesses to VRAM on arm64**\n\n4패치 시리즈는 PCI BAR로 매핑된 VRAM 버퍼에 대한 memset/memcpy/포인터 저장을 memset_io·memcpy_toio·memcpy_fromio·writel 등 I/O 헬퍼로 바꾸고, amdgpu는 amdgpu_bo_kmap_is_iomem()으로 매핑이 I/O 메모리일 때만 전환합니다.\n\n영향: arm64에서는 Device/write-combined BAR에 DC ZVA·넓은·비정렬 저장이 허용되지 않아 Thunderbolt 외장 AMDGPU/radeon에서 SError·정렬 fault가 났으며, Apple Silicon+eGPU 같은 조합을 노리는 패치입니다.\n\n> arm64 does not: memset() may zero memory with DC ZVA, and the compiler may merge stores into wide or unaligned accesses. Neither is allowed on a Device mapping\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261212-patchdrop-drm-radeon-use-i-o-accessors-for-the-vce-gl54y-v1-0-141d39615d7d@aurorasilicon.org/)\n\n**drm/amd/display: stop advertising 64 bpp formats on DCE 11.0**\n\nCarrizo(DCE 11.0)에서 스캔아웃이 망가지는 64 bpp(fp16·16 bpc unorm) 포맷을 plane capability와 amdgpu_dm_plane_get_plane_formats()에서 더 이상 광고하지 않습니다.\n\n영향: KMS가 포맷을 허용하면 userspace가 잘못된 색 또는 검은 화면을 선택할 수 있어, 하드웨어 한계를 드라이버 capability로 선제 차단하는 DC/display 정책 변경입니다.\n\n> On Carrizo (DCE 11.0), the 16 bpc unorm formats and fp16 are accepted by KMS on the primary planes but scanned out with wrong colors\n\n[원문 확인](https://patchew.org/linux/20261212-dce11-64bpp-v1-0-ffb9ccb42dd4@etsu.edu/)\n\n**drm/kmb: Use simple modeset suspend/resume**\n\nIntel KMB DRM의 PM 경로가 수동 poll disable/atomic suspend·resume 대신 drm_mode_config_helper_suspend/resume()를 쓰도록 줄이고 struct kmb_drm_private의 unused state 필드를 제거합니다.\n\n영향: 코어 DRM modeset helper로 suspend/resume을 표준화해 유지보수 부담을 줄이지만, helper 의미와 기존 poll 처리 차이에 따른 실제 하드웨어 동작은 compile-test만으로는 검증되지 않았습니다.\n\n> Replace open-coded output polling and drm_atomic_helper_suspend()/drm_atomic_helper_resume() handling in kmb_pm_suspend() and kmb_pm_resume() with drm_mode_config_helper_suspend() and drm_mode_config_\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261212101144.23499-1-architmore303@gmail.com/)\n\namd-staging-drm-next 포트는 M5 Pro 호스트에서 부팅 검증이 불가했다고 하며, upstream 머지 후 실제 Apple Silicon 하드웨어 회귀 여부는 maintainer 머지·CI 이후 확인이 필요합니다. KMB는 x86_64 COMPILE_TEST만 되었고, 수동 drm_kms_helper_poll_disable/enable이 helper 내부로 완전히 대체되는지·실보드 suspend/resume 후 디스플레이 복구가 동일한지는 미확인입니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/radeon: use I/O accessors for VRAM on arm64 (cover/thread)",
+      "url": "https://lore.kernel.org/dri-devel/20261212-patchdrop-drm-radeon-use-i-o-accessors-for-the-vce-gl54y-v1-0-141d39615d7d@aurorasilicon.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amd/display: stop 64 bpp on DCE 11.0",
+      "url": "https://patchew.org/linux/20261212-dce11-64bpp-v1-0-ffb9ccb42dd4@etsu.edu/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/kmb: simple modeset suspend/resume",
+      "url": "https://lore.kernel.org/dri-devel/20261212101144.23499-1-architmore303@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "V3D scheduler timeout fix for 6.12.y",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg664111.html",
+      "note": "thread"
+    },
+    {
+      "title": "CVE-2026-74638",
+      "url": "https://www.cve.org/CVERecord?id=CVE-2026-74638",
+      "note": "cve"
+    },
+    {
+      "title": "drm/mgag200: stop connector polling before teardown (v2)",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261212144128.218809-1-23159100078@stu.xidian.edu.cn/T/",
+      "note": "thread"
+    },
+    {
+      "title": "mgag200 poll_fini race review (Sashiko)",
+      "url": "https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg664107.html",
+      "note": "thread"
+    },
+    {
+      "title": "drm/meson: assign priv before drm_bridge_add()",
+      "url": "https://patchew.org/linux/20261212150211.3838439-1-yuanfuxie@stu.pku.edu.cn/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-12T18:27:51.992Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

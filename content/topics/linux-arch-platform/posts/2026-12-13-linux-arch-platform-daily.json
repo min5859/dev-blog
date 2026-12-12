@@ -1,0 +1,116 @@
+{
+  "id": "2026-12-13-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-13 SG2042 PCIe·STM32 USB — Arch·Platform",
+  "headline": "SG2042 PCIe MSI 한도 회귀 완화, STM32MP2 USB 글루·바인딩 정비, MT7988 PHY LED, RISC-V CBQRI resctrl, arm64 KVM kernel-doc 수정이 올라왔습니다.",
+  "date": "2026-12-13",
+  "summary": "Sophgo SG2042에서 portdrv 미바인딩으로 amdgpu MSI -ENOSPC 회귀를 막는 quirk v2와 ST STM32MP2용 DWC3·generic-ohci DT 정비가 ARM 쪽 핵심입니다. MediaTek MT7988 PHY LED 극성, RISC-V CBQRI resctrl v14, arm64 KVM pgtable kernel-doc 수정도 함께 확인할 만합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "플랫폼",
+    "ARM",
+    "RISC-V"
+  ],
+  "highlights": [
+    {
+      "title": "Sophgo SG2042 PCIe port services 비활성화로 MSI 회귀 완화",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "Sophgo SG2042·Milk-V 등 RISC-V PCIe 호스트 및 GPU/스위치 트리 담당",
+      "verifyLink": "https://lore.kernel.org/all/20261212-b4-sg2042-port-services-v2-0-1743d0a56c9a@iscas.ac.cn/",
+      "if": "Milk-V Pioneer 등 SG2042 보드에서 RX 6400 등 amdgpu 부팅 시 인터럽트 설정이 -ENOSPC로 실패한다면",
+      "do": "PCI_DEV_FLAGS_NO_PORT_SERVICES와 SG2042 quirk v2 시리즈를 추적해 루트 포트 이하 portdrv 바인딩 동작을 확인하세요.",
+      "verify": "패치 스레드의 v2 기본 커널라인에서 브리지 플래그 수와 amdgpu 인터럽트 통과 로그를 원문과 대조하세요."
+    },
+    {
+      "title": "STM32MP2 DWC3 xHCI generic platform 글루",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "STM32MP2·ST USB 플랫폼 및 dwc3-generic 드라이버 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261212180652.160145-1-marex@nabladev.com/",
+      "if": "STM32MP2 보드 bring-up에서 DWC3 xHCI가 syscon 래퍼 초기화 없이 동작하지 않는다면",
+      "do": "st,stm32mp25-dwc3 호환과 dwc3_stm32mp25_init() 패치를 플랫폼 DTS와 함께 검증 계획에 넣으세요.",
+      "verify": "스레드의 Tested-by·Acked-by와 SoC syscon 제어 설명을 lore 원문에서 확인하세요."
+    },
+    {
+      "title": "RISC-V CBQRI resctrl L2/L3 capacity (v14)",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "RISC-V SoC QoS/resctrl·Tenstorrent/QEMU 플랫폼 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261211-dfustini-atl-sc-cbqri-dt-v14-0-bd3fd85c9eff@kernel.org/",
+      "if": "Tenstorrent Ascalon 또는 QEMU CBQRI 환경에서 캐시 용량 QoS 실험이 필요하다면",
+      "do": "5패치 v14 시리즈와 CONFIG_RESCTRL_FS 활성화 경로를 리뷰 큐에서 따라가세요.",
+      "verify": "시리즈가 L2/L3 cache capacity allocation만 구현한다는 인용과 QEMU schemata 예시를 원문에서 확인하세요."
+    },
+    {
+      "title": "MT7988 내장 PHY LED polarity (Device Tree)",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "MediaTek MT7988/MT798x 네트워크 PHY 및 보드 DT 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/gf65re3MhJh6eIAiPTwnrURhbPOcakgfN3eBmqb6I6zzulF2Efjj8xQzbnjpy3HJhUfjCn_16eE5vI6Sp0S8x-L9JsvXACyQdm2F5d0oUjY=@proton.me/",
+      "if": "OpenWrt·MT7988 보드에서 링크 다운 시 LED가 켜지거나 of_phy_led()로 PHY probe가 실패한다면",
+      "do": "mt7988_phy_led_polarity_set()과 phy_driver.led_polarity_set 추가 패치로 DT active-high/low 교정 가능 여부를 확인하세요.",
+      "verify": "드라이버에 led_polarity_set이 없을 때 probe 실패한다는 스레드 인용을 원문에서 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**PCI: Disable native PCIe port services on and below Sophgo SG2042 root ports**\n\nv2가 PCI_DEV_FLAGS_NO_PORT_SERVICES와 Sophgo SG2042 quirk로 루트 포트 및 하위 PCI 브리지에서 portdrv 네이티브 서비스 바인딩을 막아 MSI 벡터 16개 한도 소진을 피합니다.\n\n영향: Milk-V Pioneer 등 SG2042 보드에서 PCIe 스위치·amdgpu 조합 시 -ENOSPC로 GPU 인터럽트 설정이 실패하던 기본 부팅 회귀를 커널 기본 동작으로 완화합니다.\n\n> Without this series, amdgpu fails with -ENOSPC on Milk-V Pioneer with an RX 6400, because the switch ports and the endpoints allocate all 16 SG2042 MSI vectors.\n\n[원문 확인](https://lore.kernel.org/all/20261212-b4-sg2042-port-services-v2-0-1743d0a56c9a@iscas.ac.cn/)\n\n> v2, default command line:    15 bridges flagged, 0 bwctrl ports, 7 of 16 vectors in use before amdgpu, amdgpu gets past its interrupt setup\n\n[원문 확인](https://lore.kernel.org/all/20261212-b4-sg2042-port-services-v2-0-1743d0a56c9a@iscas.ac.cn/)\n\nCONFIG_PCIE_SG2042_HOST 의존 빌드·stable 백포트 여부는 이 수집만으로는 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**usb: dwc3: dwc3-generic-plat: Add ST STM32MP2 DWC3 xHCI USB controller glue**\n\ndwc3-generic-plat에 st,stm32mp25-dwc3 호환과 dwc3_stm32mp25_init()을 추가해 ST syscon 레지스터로 포트 전원·OVRCUR/VBUSEN 극성·USB2-only 모드를 프로그램합니다.\n\n영향: STM32MP2 보드 bring-up에서 DWC3 xHCI가 동작하려면 SoC 래퍼 레지스터 초기화가 필요하며, Fabrice Gasnier의 Tested-by/Acked-by가 있어 메인라인 USB 트리 반영 시 플랫폼 DTS와 함께 검증할 기준이 됩니다.\n\n> The ST STM32MP2 SoC contains one instance of DWC3 USB controller with glue logic wrapper around it controlled by syscon.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261212180652.160145-1-marex@nabladev.com/)\n\n동일 작성자 DTS 시리즈 분리 상태와 linux-next 병합 시점은 이 패치만으로는 미확인입니다.\n\n**net: phy: mediatek: add LED polarity support for MT7988**\n\nMT7988 내장 GbE PHY 드라이버에 mt7988_phy_led_polarity_set()과 phy_driver.led_polarity_set를 추가해 Device Tree active-high/low가 probe 시 bootstrap 값을 덮어쓸 수 있게 합니다.\n\n영향: 저항 strap 등으로 LED 배선이 bootstrap 가정과 다를 때 링크 다운 상태에서 LED가 켜지거나 of_phy_led()가 실패하던 문제를 DT로 교정할 수 있어 OpenWrt·MT7988 라우터 보드 디버깅에 직접 해당합니다.\n\n> the driver has no .led_polarity_set and of_phy_led() then fails the PHY probe.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/gf65re3MhJh6eIAiPTwnrURhbPOcakgfN3eBmqb6I6zzulF2Efjj8xQzbnjpy3HJhUfjCn_16eE5vI6Sp0S8x-L9JsvXACyQdm2F5d0oUjY=@proton.me/)\n\n> .led_polarity_set = mt7988_phy_led_polarity_set,\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/gf65re3MhJh6eIAiPTwnrURhbPOcakgfN3eBmqb6I6zzulF2Efjj8xQzbnjpy3HJhUfjCn_16eE5vI6Sp0S8x-L9JsvXACyQdm2F5d0oUjY=@proton.me/)\n\nnetdev 트리 리뷰·머지 타깃(net-next vs stable)은 미확인입니다.\n\n**dt-bindings: usb: generic-ohci: Restrict access-controllers to ST STM32MP2 SoC**\n\ngeneric-ohci.yaml에서 access-controllers 속성을 STM32MP2 SoC 조건에만 허용하고, 그 외 호환에서는 access-controllers: false로 명시적으로 금지합니다.\n\n영향: 현재 유일 사용자인 STM32MP2에 맞춰 DT 스키마를 조여 잘못된 바인딩 사용을 줄이며, Marek Vasut의 STM32MP2 USB 시리즈와 맞물려 OHCI/DWC3 DT 검증 규칙이 명확해집니다.\n\n> restrict it only to ST STM32MP2 SoC, which is currently the only known user of it.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261212180757.160633-1-marex@nabladev.com/raw)\n\n추가 SoC가 access-controllers를 쓰기 시작할 때 바인딩 완화 일정은 미정입니다.\n\n**riscv: Add initial CBQRI resctrl support**\n\nv14 시리즈(5패치)가 RISC-V CBQRI 용량 컨트롤러 코어·DT 플랫폼 드라이버·resctrl L2/L3 cache capacity block mask 할당을 추가하고 CONFIG_RESCTRL_FS를 RISC-V에서 켭니다.\n\n영향: Tenstorrent Ascalon과 QEMU CBQRI 디바이스에서 /sys/fs/resctrl로 L2 CBM을 조정할 수 있어 RISC-V 서버·가속기 플랫폼의 캐시 QoS·노이즈 이웃 제어 실험 경로가 열립니다.\n\n> This series only implements support for resctrl L2 and L3 cache resources using CBQRI capacity allocation control.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261211-dfustini-atl-sc-cbqri-dt-v14-0-bd3fd85c9eff@kernel.org/)\n\n대역폭·모니터링 및 Tony Luck AET resctrl 리팩터와의 충돌 해소는 후속 리베이스 예정이며, 메인라인 머지·Maintainer Ack 상태는 미확인입니다.\n\n**KVM: arm64: Fix kernel-doc name for kvm_pgtable_stage2_flush()**\n\narch/arm64/include/asm/kvm_pgtable.h의 kernel-doc가 kvm_pgtable_stage2_flush_range()로 잘못 표기된 부분을 kvm_pgtable_stage2_flush()로 수정합니다.\n\n영향: 런타임 동작은 바뀌지 않지만 W=1 kernel-doc 검사 시 arm64 KVM 헤더에서 경고가 나와 allmodconfig·CI 빌드 노이즈를 제거합니다.\n\n> expecting prototype for kvm_pgtable_stage2_flush_range(). Prototype was for kvm_pgtable_stage2_flush() instead\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261212-fix-kvm-pgtable-kdoc-v1-1-567b4f57cc6a@protonmail.com/raw)\n\n> Fixes: 93c66b40d728 (\"KVM: arm64: Add support for stage-2 cache flushing in generic page-table\")\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261212-fix-kvm-pgtable-kdoc-v1-1-567b4f57cc6a@protonmail.com/raw)\n\nKVM maintainer Ack 및 kvmarm 머지 큐 반영 여부는 미확인입니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "usb: dwc3: dwc3-generic-plat: Add ST STM32MP2 DWC3 xHCI USB controller glue",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261212180652.160145-1-marex@nabladev.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: phy: mediatek: add LED polarity support for MT7988",
+      "url": "https://lore.kernel.org/linux-arm-kernel/gf65re3MhJh6eIAiPTwnrURhbPOcakgfN3eBmqb6I6zzulF2Efjj8xQzbnjpy3HJhUfjCn_16eE5vI6Sp0S8x-L9JsvXACyQdm2F5d0oUjY=@proton.me/",
+      "note": "thread"
+    },
+    {
+      "title": "dt-bindings: usb: generic-ohci: Restrict access-controllers to ST STM32MP2 SoC",
+      "url": "https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261212180757.160633-1-marex@nabladev.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "riscv: Add initial CBQRI resctrl support",
+      "url": "https://lore.kernel.org/linux-riscv/20261211-dfustini-atl-sc-cbqri-dt-v14-0-bd3fd85c9eff@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "PCI: Disable native PCIe port services on and below Sophgo SG2042 root ports",
+      "url": "https://lore.kernel.org/all/20261212-b4-sg2042-port-services-v2-0-1743d0a56c9a@iscas.ac.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "KVM: arm64: Fix kernel-doc name for kvm_pgtable_stage2_flush()",
+      "url": "https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261212-fix-kvm-pgtable-kdoc-v1-1-567b4f57cc6a@protonmail.com/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-12T18:25:47.355Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
