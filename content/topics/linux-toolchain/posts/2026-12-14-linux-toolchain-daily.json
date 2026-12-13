@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-14-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-14 x86 prefetcht0 복원 — 리눅스 툴체인",
+  "headline": "Clang 구버전에서 사라지던 x86-64 prefetch가 v2로 복원되고, 7.4 직전 rust-fixes·phy 인라인·Tyr reset 인프라가 이어집니다.",
+  "date": "2026-12-14",
+  "summary": "Martin Leitner-Ankerl의 x86 prefetch v2는 ARCH_HAS_PREFETCH와 조건부 prefetcht0 인라인 asm으로 LLVM=1 빌드의 캐시·핫패스 차이를 줄입니다. Miguel Ojeda rust-fixes-7.4 5차와 netdev phy #[inline], drm/tyr reset v11이 bindgen·Kbuild·코드생성 측면을 함께 다룹니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "LLVM",
+    "Rust"
+  ],
+  "highlights": [
+    {
+      "title": "x86-64 prefetcht0로 Clang 구버전 __builtin_prefetch 공백 메우기",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "x86 Clang/LLVM 커널 빌드·CI 담당, 네트워크·스토리지 핫패스 성능 추적자",
+      "verifyLink": "https://lore.kernel.org/llvm/20261213065042.1586041-1-martin.ankerl@gmail.com/",
+      "if": "LLVM=1로 x86-64 vmlinux를 빌드하고 prefetch_range·네트워크 경로 성능을 GCC와 비교 중이라면",
+      "do": "패치 v2의 ARCH_HAS_PREFETCH·Clang 24 미만 전용 prefetcht0 asm 조건을 CI 매트릭스에 반영하고 mlx5 등 벤치 스크립트로 재측정하세요",
+      "verify": "스레드와 LLVM commit 9682f1ea에서 prefetch 생성·벤치 수치를 원문으로 대조하세요"
+    },
+    {
+      "title": "rust-fixes-7.4-5: bindgen task_struct·x86 RETPOLINE Kbuild",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "Rust-for-Linux toolchain·bindgen·x86 Kbuild 유지보수, 7.4-rc 기반 Rust 커널 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261213132011.11721-1-ojeda@kernel.org/",
+      "if": "7.4-rc에서 CONFIG_SCHEDSTATS=n·RETPOLINE·Rust 1.91.0 미만으로 pacman-pkg 등 재귀 Kbuild를 돌린다면",
+      "do": "rust-fixes-7.4-5 태그의 3커밋을 베이스에 cherry-pick 또는 Ojeda 트리로 빌드를 검증하세요",
+      "verify": "pull 요청 본문의 sched_statistics opaque·RETPOLINE_RUSTFLAGS 수정 문구를 읽고 Linus 머지 여부는 확인 필요로 두세요"
+    },
+    {
+      "title": "net::phy C 래퍼 #[inline]으로 vmlinux Rust 심볼 제거",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "Rust-for-Linux netdev/phy 추상화 및 CONFIG_RUST_PHYLIB_ABSTRACTIONS 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261213001621.353-1-kylesonfon@gmail.com/",
+      "if": "CONFIG_RUST_PHYLIB_ABSTRACTIONS=y 빌드 후 vmlinux 심볼·바이너리 크기를 추적 중이라면",
+      "do": "phy.rs·reg.rs 래퍼에 #[inline] 패턴을 적용한 뒤 nm·rustfilt로 net::phy 심볼 유무를 확인하세요",
+      "verify": "메일링 스레드 인용과 이슈 1145의 trivial wrapper 논의를 링크로 확인하세요"
+    },
+    {
+      "title": "drm/tyr GPU reset 인프라 v11",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/tyr 및 Rust DRM workqueue·MMIO 게이팅을 추적하는 드라이버·Rust 인프라 작성자",
+      "verifyLink": "https://lore.kernel.org/all/20260813-tyr-reset-impl-v11-0-5531806bcb64@onurozkan.dev/",
+      "if": "Rust DRM에서 reset 중 MMIO 차단·workqueue drain 패턴을 참고하려면",
+      "do": "v11의 SRCU HwGate·borrow IoMem/HwGate 변경을 workqueue v5·clock typestate v7 선행 머지 순서와 함께 읽으세요",
+      "verify": "cover letter 인용과 reset source 후속 연결 일정은 아직 확인 필요입니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**x86/cpu: Use prefetcht0 for prefetch() on 64-bit**\n\nMartin Leitner-Ankerl v2는 x86-64에 ARCH_HAS_PREFETCH를 정의하고, Clang 24 미만(-mno-sse 빌드에서 __builtin_prefetch가 조용히 제거되는 경우)에만 prefetcht0 인라인 어셈블리 prefetch()를 제공합니다. GCC 및 Clang 24+는 기존처럼 __builtin_prefetch를 유지하며 prefetch_range()도 x86-64에서 동작하게 됩니다.\n\n영향: LLVM=1 커널 빌드가 GCC 대비 prefetch 호출을 거의 생성하지 않아 네트워크·블록·VFS 핫패스에서 캐시 동작이 달라질 수 있으며, 패치 적용 시 Clang vmlinux에 수십 개의 prefetcht0가 복원되고 mlx5 수신 경로에서 측정된 성능 이득이 보고됐습니다.\n\n> clang before 24 then drops __builtin_prefetch() without a warning, while gcc emits prefetcht0.\n\n> cycles/packet              2423   2046  -16%\n>   L3 misses/packet           2.12   0.57\n\n[원문 확인](https://lore.kernel.org/llvm/20261213065042.1586041-1-martin.ankerl@gmail.com/)\n\nmainline x86 트리 머지 일정 및 generic prefetch.h 대안 채택 여부는 확인 필요합니다.\n\n**Rust fixes for 7.4 (5th)**\n\nMiguel Ojeda 5차 rust-fixes-7.4 pull은 bindgen 0.73.2에서 CONFIG_SCHEDSTATS=n일 때 struct task_struct 필드 오프셋이 틀어지는 문제를 sched_statistics 불투명 처리로 고치고, CONFIG_RUST_INLINE_HELPERS·RETPOLINE·Rust 1.91.0 미만에서 재귀 Kbuild 시 RETPOLINE_RUSTFLAGS 중복으로 깨지던 x86 빌드를 수정합니다.\n\n영향: 7.4 릴리스 직전 Rust/bindgen·x86 kbuild 조합이 깨지면 LLVM=1 Rust 커널 빌드와 distro 패키징이 막히며, sched_statistics 정렬 오류는 Rust에서 task_struct를 다루는 모든 바인딩 경로의 UB 위험입니다.\n\n> Fix wrong field offsets in 'struct task_struct' with 'bindgen' 0.73.2 and 'CONFIG_SCHEDSTATS=n' by making 'struct sched_statistics' opaque.\n\n> x86: fix build error in recursive Kbuild invocations (e.g. 'make pacman-pkg') for RETPOLINE builds with Rust < 1.91.0\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261213132011.11721-1-ojeda@kernel.org/)\n\n[원문 확인](https://git.kernel.org/pub/scm/linux/kernel/git/ojeda/linux.git/refs/tags/rust-fixes-7.4-5)\n\n**rust: net: phy: mark trivial C wrappers as inline**\n\nKyle Stanfield 패치는 CONFIG_RUST_PHYLIB_ABSTRACTIONS=y 빌드 시 phy.rs·phy/reg.rs의 phylib C 래퍼 메서드와 Registration::drop에 #[inline]을 붙여 vmlinux에 Rust monomorphized 심볼이 남지 않게 합니다.\n\n영향: Rust 커널 크레이트에서 FFI 래퍼가 비인라인으로 컴파일되면 바이너리·심볼이 불필요하게 커지고 호출 오버헤드가 생기므로, netdev Rust/phylib 통합 경로의 codegen 품질 참고 사례입니다.\n\n> After this change, none of these symbols are emitted when running `nm vmlinux | grep ' _R' | rustfilt | grep 'net::phy'`.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261213001621.353-1-kylesonfon@gmail.com/)\n\n[원문 확인](https://github.com/Rust-for-Linux/linux/issues/1145)\n\n**drm/tyr: GPU reset infrastructure**\n\nOnur Özkan v11(2패치)은 Tyr Rust DRM에 전용 workqueue·reset 상태 추적, SRCU 기반 HwGate로 reset 중 MMIO 차단, teardown 시 reset 작업 drain을 추가하고 v10 대비 IoMem·HwGate를 Arc 대신 borrow로 전환합니다. reset 트리거 연결은 후속 작업입니다.\n\n영향: Rust workqueue v5(ScopedWork)·clock typestate v7에 맞춘 reset/MMIO 게이팅 패턴이 drm-rust-next 소비 드라이버의 참고 구현이 되어, Rust 커널 드라이버 인프라를 추적하는 toolchain 렌즈 독자에게 API 사용 예가 됩니다.\n\n> Use an SRCU based gate with mutex-protected reader admission to block hardware accesses while reset work runs\n\n> Changes since v10:\n> - Borrow IoMem and HwGate instead of using Arc.\n\n[원문 확인](https://lore.kernel.org/all/20260813-tyr-reset-impl-v11-0-5531806bcb64@onurozkan.dev/)\n\n[원문 확인](https://lore.kernel.org/r/20261211-rust-workqueue-v5-0-c9f03cb01d5b@google.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "LLVM 쪽으로 포워드됐으나 툴체인·코드생성 표면과 직접 무관해 dossier에서 제외한 항목으로, memcg attach 시 MGLRU mm 목록 마이그레이션 회귀 수정(lore-llvm 후보)이 있습니다.\n\n배포판·벤더 기본 Clang 버전별 prefetch 생성 차이는 아직 확인 필요합니다.\n\n[원문 확인](https://github.com/llvm/llvm-project/commit/9682f1ea33e3f15c40b0405d03c7571465505ac1)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "x86 prefetcht0 for prefetch() on 64-bit (llvm@ thread)",
+      "url": "https://lore.kernel.org/llvm/20261213065042.1586041-1-martin.ankerl@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "[X86] Use prefetcht0/1/2/nta in 64-bit mode without SSE",
+      "url": "https://github.com/llvm/llvm-project/commit/9682f1ea33e3f15c40b0405d03c7571465505ac1",
+      "note": "commit"
+    },
+    {
+      "title": "Rust fixes for 7.4 (5th) pull request",
+      "url": "https://lore.kernel.org/rust-for-linux/20261213132011.11721-1-ojeda@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "rust-fixes-7.4-5 tag",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/ojeda/linux.git/refs/tags/rust-fixes-7.4-5",
+      "note": "changelog"
+    },
+    {
+      "title": "rust: net: phy: mark trivial C wrappers as inline",
+      "url": "https://lore.kernel.org/rust-for-linux/20261213001621.353-1-kylesonfon@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Rust-for-Linux issue 1145 (phy trivial wrappers)",
+      "url": "https://github.com/Rust-for-Linux/linux/issues/1145",
+      "note": "article"
+    },
+    {
+      "title": "drm/tyr GPU reset infrastructure v11",
+      "url": "https://lore.kernel.org/all/20260813-tyr-reset-impl-v11-0-5531806bcb64@onurozkan.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "Rust workqueue v5 series reference",
+      "url": "https://lore.kernel.org/r/20261211-rust-workqueue-v5-0-c9f03cb01d5b@google.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-13T18:19:27.700Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
