@@ -1,0 +1,117 @@
+{
+  "id": "2026-12-15-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-15 prefetcht0 단일화 논의 — 툴체인",
+  "headline": "x86 prefetch 분기 설계가 메일에서 다시 논의됐고, Kconfig 린트·rust_binder ABI·ice 스택 수명 버그 수정이 이어졌습니다.",
+  "date": "2026-12-15",
+  "summary": "Peter Zijlstra가 x86-64 prefetch()에서 __builtin_prefetch 분기 대신 항상 asm prefetcht0를 쓰자고 제안해 LLVM x86 빌드 경로 정리 논의가 이어졌습니다. 같은 수집 주기에 checkkconfigsymbols typed default 확장, rust_binder ioctl errno 정합, Clang 수명 경고로 드러난 ice 스택 use-after-scope 수정이 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "LLVM",
+    "Kconfig",
+    "Rust"
+  ],
+  "highlights": [
+    {
+      "title": "x86/cpu: prefetch() — asm prefetcht0 단일화 제안",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "x86 Clang/LLVM 커널 빌드·perf-sensitive 경로 추적 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20261214110353.GO2668804@noisy.programming.kicks-ass.net/",
+      "if": "Clang 24 전후로 prefetch 코드생성이 갈라지는 x86-64 빌드를 맡고 있다면",
+      "do": "v2의 __builtin_prefetch 분기와 Peter Zijlstra의 무조건 asm 제안을 lore 스레드에서 대조해 보세요",
+      "verify": "v3 반영 여부와 GCC에서 asm만 쓸 때 객체 단위 codegen 변화는 아직 확인이 필요합니다"
+    },
+    {
+      "title": "ice: ice_sched_add_nodes_to_layer() 스택 use-after-scope",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Clang 커널 빌드 경고 파이프라인·Intel ice 드라이버 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20261214181219.525367-1-irogers@google.com/",
+      "if": "LLVM=1 allyesconfig에서 드라이버 수명 경고를 추적한다면",
+      "do": "Ian Rogers 패치에서 temp를 루프 밖으로 올린 수정과 netdev/ice 머지·stable Cc 논의를 확인하세요",
+      "verify": "Intel E800 실기 검증은 패치에 없으며 maintainer 머지 일정은 확인이 필요합니다"
+    },
+    {
+      "title": "scripts: checkkconfigsymbols typed default 스캔",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "Kconfig·kbuild 도구체인 및 커널 Kconfig 린트 담당",
+      "verifyLink": "https://patchew.org/linux/20261214172344.83771-1-enjoyyourlife615@gmail.com/",
+      "if": "Kconfig 정적 검사와 olddefconfig undefined 진단을 운영한다면",
+      "do": "mahuixin v2가 def_string·def_int·def_hex까지 스캔하는 변경과 214건 추가 참조 쌍 결과를 Patchew 시리즈에서 검토하세요",
+      "verify": "kbuild for-next 머지 일정은 아직 확인이 필요합니다"
+    },
+    {
+      "title": "rust_binder: ioctl 복사 실패 시 EINVAL",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "rust_binder·Android binder UAPI 정합성 추적 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261212-binder-batch3-2-functional-v1-20261212-v1-2-e9727a54c222@gmail.com/",
+      "if": "Rust binder와 C binder의 userspace ioctl errno를 맞춰야 한다면",
+      "do": "세 ioctl 경로에서 copy 실패를 EINVAL로 매핑하는 패치와 Greg Kroah-Hartman의 Fixes: 서식 코멘트를 반영해 재송하세요",
+      "verify": "4패치 시리즈 머지 순서와 stable@vger.kernel.org Cc 처리는 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ice: fix stack-use-after-scope of temp in ice_sched_add_nodes_to_layer()**\n\nIan Rogers 패치는 ice_sched_add_nodes_to_layer()에서 while 루프 본문 안의 u32 temp 주소를 바깥 스코프 first_teid_ptr에 저장한 뒤 다음 반복에서 out-of-scope 스택에 쓰던 버그를, temp 선언을 루프 밖으로 올려 수명을 연장합니다.\n\n영향: Clang -Wlifetime-safety-use-after-scope가 allyesconfig 빌드에서 잡은 UB 클래스로, LLVM=1 전체 빌드 감사에서 드라이버 코드 품질·stable 백포트 후보를 알려 줍니다.\n\n> At the end of the loop iteration, `temp`'s lifetime ends, so on the next iteration ice_sched_add_nodes_to_hw_layer() -> ice_sched_add_elems() writes through `first_teid_ptr` to an out-of-scope stack o\n\n[원문 확인](https://lore.kernel.org/llvm/20261214181219.525367-1-irogers@google.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**x86/cpu: Use prefetcht0 for prefetch() on 64-bit**\n\nPeter Zijlstra가 v2 패치 리뷰에서 x86-64용 prefetch()가 Clang 24+·GCC에서는 __builtin_prefetch, 구 Clang에서는 prefetcht0 asm으로 갈라지는 현재 설계에 대해, 이 시점에서는 __builtin_prefetch 분기 없이 항상 asm prefetcht0를 쓰는 편이 낫지 않냐고 물었습니다.\n\n영향: Clang 24 미만 -mno-sse 빌드 워크어라운드와 새 Clang 동작을 한 경로로 정리할지 여부는 LLVM=1 x86 빌드의 prefetch 코드생성 일관성과 유지보수 비용에 직결됩니다.\n\n> At this point, why bother with __builtin_prefetch()? Just unconditionally do the asm thing.\n\n[원문 확인](https://lore.kernel.org/llvm/20261214110353.GO2668804@noisy.programming.kicks-ass.net/)\n\n---\n\n**scripts: checkkconfigsymbols: scan typed defaults**\n\nmahuixin v2는 scripts/checkkconfigsymbols.py가 def_bool·def_tristate뿐 아니라 def_string·def_int·def_hex까지 스캔해 typed default와 그 if 조건에만 등장하는 Kconfig 심볼 참조 누락을 막습니다. def_hex의 0x 없는 리터럴은 건너뛰되 조건식 심볼은 검사합니다.\n\n영향: Kconfig 정적 검사 공백이 줄면 kbuild CI와 olddefconfig 기반 undefined-symbol 진단 신뢰도가 올라가며, 심볼 참조 그래프가 한층 완전해집니다.\n\n> Scan def_bool, def_tristate, def_string, def_int and def_hex for explicit symbol references.\n\n[원문 확인](https://patchew.org/linux/20261214172344.83771-1-enjoyyourlife615@gmail.com/)\n\n---\n\n**rust_binder: return EINVAL for failed ioctl argument copies**\n\nShengqiang Zeng 패치는 BINDER_VERSION userspace 복사 실패와 BINDER_SET_MAX_THREADS·BINDER_SET_CONTEXT_MGR_EXT 인자 복사 실패 시 Rust binder가 EFAULT를 내던 동작을 C binder와 같이 EINVAL로 맞춥니다. Greg Kroah-Hartman은 Fixes: 태그 뒤 빈 줄만 제거하라고 형식 피드백을 줬습니다.\n\n영향: Rust binder의 userspace ioctl ABI가 C 구현과 어긋나면 Android 스택의 errno 기대와 stable 백포트 판단이 흔들리므로, Rust-for-Linux 드라이버의 UAPI 호환 패턴 사례가 됩니다.\n\n> Map copy errors to EINVAL at those three call sites to preserve the existing ioctl behaviour.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261212-binder-batch3-2-functional-v1-20261212-v1-2-e9727a54c222@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**x86/cpu: Use prefetcht0 for prefetch() on 64-bit (v2 설계 요약)**\n\nv2는 Clang 24 미만에서만 prefetcht0 인라인 asm을 쓰고 그 외에는 __builtin_prefetch를 유지합니다.\n\n영향: 구 Clang에서 __builtin_prefetch()가 경고 없이 사라지는 동작과 매크로 단일화 논의의 배경이 됩니다.\n\n> clang before 24 then drops __builtin_prefetch() without a warning. Every x86-64 CPU has prefetcht0.\n\n[원문 확인](https://lore.kernel.org/llvm/20261214042528.GA5430@ax162/)\n\n---\n\n**scripts: checkkconfigsymbols — 전체 트리 스캔 결과**\n\nKbuild base에서 1949개 Kconfig 파일을 스캔한 결과 추가 참조 쌍 214건이 나왔고 새 undefined 심볼은 없었습니다.\n\n영향: typed default 확장이 실제 트리에서 누락 참조를 얼마나 잡는지 수치로 뒷받침합니다.\n\n> Scanning 1949 Kconfig files from the Kbuild base found 214 additional file and symbol reference pairs and no new undefined symbols.\n\n[원문 확인](https://patchew.org/linux/20261214172344.83771-1-enjoyyourlife615@gmail.com/)\n\n---\n\n**rust_binder: Greg Kroah-Hartman 형식 피드백**\n\nFixes: 태그 뒤 빈 줄을 제거하라는 코멘트가 스레드에 올라왔습니다.\n\n영향: 시리즈 재송 시 커밋 메시지 규약을 맞추는 작은 정리 항목입니다.\n\n> No blank line after Fixes: please.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/2026121400-askew-dreamt-3e19@gregkh/)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Peter Zijlstra x86-64 prefetch asm 제안",
+      "url": "https://lore.kernel.org/llvm/20261214110353.GO2668804@noisy.programming.kicks-ass.net/",
+      "note": "thread"
+    },
+    {
+      "title": "x86 prefetch v2 Clang 24 분기 설계",
+      "url": "https://lore.kernel.org/llvm/20261214042528.GA5430@ax162/",
+      "note": "thread"
+    },
+    {
+      "title": "checkkconfigsymbols typed default v2",
+      "url": "https://patchew.org/linux/20261214172344.83771-1-enjoyyourlife615@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder EINVAL ioctl 매핑",
+      "url": "https://lore.kernel.org/rust-for-linux/20261212-binder-batch3-2-functional-v1-20261212-v1-2-e9727a54c222@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder Fixes: 서식 코멘트 (Greg)",
+      "url": "https://lore.kernel.org/rust-for-linux/2026121400-askew-dreamt-3e19@gregkh/",
+      "note": "thread"
+    },
+    {
+      "title": "ice stack use-after-scope 수정",
+      "url": "https://lore.kernel.org/llvm/20261214181219.525367-1-irogers@google.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-14T18:26:35.885Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

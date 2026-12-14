@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-15-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-15 sch_frag RT교착 — perf·RT",
+  "headline": "sch_fragment PREEMPT_RT 교착 v3, KVM Xen IRQ 미복구, BPF verifier·detach 지연이 스레드에 올라왔습니다.",
+  "date": "2026-12-15",
+  "summary": "net/sched sch_frag v3는 per-CPU 잠금과 공유 스크래치 없이 skb 스택 상태로 재진입 문제를 풀려 합니다. 같은 수집 주기에 KVM runstate IRQ 회귀, v7.4 SCEV verifier 거부, veth BQL·kprobe detach GP 축소 등 데이터플레인·관측 경로 변경이 bpf·linux-rt-devel에 함께 제출됐습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "net/sched: sch_frag 재진입 상태를 스택·skb dst로 분리",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "PREEMPT_RT·TC clsact/sch_fragment·act_mirred cascaded egress 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/QDISC-R0QC.v3.r0.20261214121019-1@mojatatu.com/",
+      "if": "TC clsact·mirred로 동일 CPU에서 sch_fragment() 재진입 경로를 검증한다면",
+      "do": "linux-rt-devel net v3 패치와 Fixes 20d677d389e7 후속 맥락을 따라가며 net 트리 머지·stable 백포트 범위는 확인이 필요합니다",
+      "verify": "스레드에서 per-CPU 락 제거와 sch_frag_state 스택·fake dst 복구 설계를 원문으로 확인하세요"
+    },
+    {
+      "title": "KVM x86/xen: PREEMPT_RT runstate 갱신 후 IRQ 미복구",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·KVM x86 Xen runstate/GPC 잠금 경로 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/ayAxjk9s6dCtVQwK@seanjc-mac.roam.internal/",
+      "if": "PREEMPT_RT에서 Xen 게스트 runstate 갱신 syscall 경로를 통합 테스트한다면",
+      "do": "kvm_xen_gpc_read_unlock() 짝 맞춤 패치와 rwlock 제거 시리즈를 함께 추적하고, 단일 패치 필요 여부는 확인이 필요합니다",
+      "verify": "maintainer가 안내한 rwlock 전환 시리즈와 IRQ 복구 증상을 lore 스레드에서 대조하세요"
+    },
+    {
+      "title": "bpf: SCEV widening이 pkt_ptr+루프 카운터 memcpy 거부",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "XDP·aya/Rust BPF·7.4 안정화 트리 verifier 추적 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261214100104.4015511-1-aurelien.deroide@exoscale.ch/",
+      "if": "v7.4-rc 고정 커널에서 aya형 패킷 memcpy BPF를 배포한다면",
+      "do": "6ccf49f79327 이후 거부와 bpf-next 로드 차이를 재현하고, v7.4 릴리스 전 bpf 브랜치 백포트 여부를 확인이 필요합니다",
+      "verify": "v7.3 대비 v7.4-rc1–rc6 로드 결과와 스레드의 첫 bad 커밋 정보를 확인하세요"
+    },
+    {
+      "title": "kprobe/uprobe detach 시 tasks-trace GP 대기 축소",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "bpftrace·kprobe/uprobe 대량 부착 perf-BPF 링크 운영 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261214-wip-bpf-detach-kprobe-gp-bn-v2-0-b14fc1b976d5@linux.dev/",
+      "if": "다수 프로브 perf-BPF 세션 종료 지연이 RT 측정·CI 시간을 잡아먹는다면",
+      "do": "bpf-next v2 3패치 시리즈 리뷰를 따라가고 tracing maintainer ack 없이 머지 가능한지는 확인이 필요합니다",
+      "verify": "60 kprobes bpftrace SIGINT 중앙값 개선 수치와 GP 경로 변경을 원문 벤치를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**KVM: x86/xen: Fix IRQs left disabled in runstate update on PREEMPT_RT**\n\nkvm_xen_update_runstate_guest() 원자 경로에서 local_irq_save()와 read_trylock() 조합 뒤 read_unlock_irqrestore()로 풀면 PREEMPT_RT sleeping rwlock 때문에 IRQ가 복구되지 않아 syscall 16이 IRQs disabled 상태로 userspace에 돌아가는 문제를 kvm_xen_gpc_read_unlock()으로 짝 맞추려는 패치가 linux-rt-devel에 올라왔습니다.\n\n영향: PREEMPT_RT KVM/xen 게스트 runstate 갱신에서 IRQ가 꺼진 채 복귀하면 호스트 타이머·I/O 지연이 커지므로, 증상 회피 패치와 rwlock 제거 시리즈를 함께 봐야 합니다. dwmw2 xen rwlock 제거 시리즈 머지 일정은 확인이 필요합니다.\n\n> This is a long-known issue, and is being addressed by switching away from rwlocks entirely.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/ayAxjk9s6dCtVQwK@seanjc-mac.roam.internal/)\n\n**[REGRESSION] bpf: SCEV loop widening rejects packet access through pkt_ptr + loop counter**\n\nv7.4-rc1의 6ccf49f79327 SCEV 루프 widening 이후, 루프 카운터를 packet pointer에 더하는 aya-ebpf형 memcpy 루프가 verifier에서 거부되며 v7.3·bpf-next에서는 로드됩니다.\n\n영향: XDP·AF_XDP 저지연 데이터플레인에서 Rust/aya 패킷 내 memcpy가 7.4에서 로드 실패하면 RT 호스트 배포 커널 고정 시 프로그램 회귀가 됩니다.\n\n> is rejected from v7.4-rc1 to v7.4-rc6. The program also loads correctly on bpf-next.\n\n[원문 확인](https://lore.kernel.org/bpf/20261214100104.4015511-1-aurelien.deroide@exoscale.ch/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net/sched: sch_frag: keep the fragment state off the per-CPU lock**\n\nsch_fragment()의 per-CPU local_lock_nested_bh와 sch_frag_data 공유를 없애고, 조각화 상태를 스택의 sch_frag_state에 두어 skb fake dst로 sch_frag_xmit()이 복구하도록 net v3 패치가 제출됐습니다.\n\n영향: TC clsact·mirred로 같은 CPU에서 sch_fragment()가 재진입하면 PREEMPT_RT에서는 bh_lock 자기 교착이 되고 비 RT에서는 공유 scratch가 덮이므로, RT 데이터플레인·TC 통합 검증 담당은 Fixes 20d677d389e7 맥락의 후속 수정을 따라가야 합니다.\n\n> on PREEMPT_RT, takes the same spinlock again: a self-deadlock\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/QDISC-R0QC.v3.r0.20261214121019-1@mojatatu.com/)\n\n**veth: add Byte Queue Limits (BQL) support**\n\nnet-next v10 4패치 시리즈가 veth ptr_ring의 숨은 256패킷 버퍼를 BQL·DQL completion coalescing으로 qdisc 쪽으로 밀어 fq_codel 등 AQM이 지연을 볼 수 있게 합니다.\n\n영향: 컨테이너·XDP/bpf 실험에서 veth+fq_codel 조합은 RT 호스트 측 지연 측정에 자주 쓰이므로, 링이 qdisc 앞에서 버퍼링하는 구조는 벤치와 프로덕션 튜닝 기준선을 바꿉니다. 고룰 수 환경에서 최대 3.2% throughput 손실 허용 여부는 확인이 필요합니다.\n\n> 3500 rules                       13.1 ms  13.4 ms    0.79 ms  1.02 ms\n\n[원문 확인](https://lore.kernel.org/bpf/20261214164113.34508-1-simon.schippers@tu-dortmund.de/)\n\n**Avoid tasks-trace grace periods when releasing kprobe and uprobe events**\n\nkprobe/uprobe perf 이벤트에 BPF를 붙인 뒤 해제할 때 perf_event_detach_bpf_prog()와 perf_trace_event_unreg()에서 각각 tasks-trace RCU GP를 기다리던 경로를, kprobe는 일반 RCU·uprobe는 이미 대기한 unregister에 맞춰 GP 대기를 줄이는 bpf-next v2 3패치 시리즈입니다.\n\n영향: 프로브 다수를 perf로 붙이는 bpftrace·프로파일링 워크플로는 종료 지연이 RT 측정 세션 전환·자동화 CI 시간을 잡아먹으므로, detach 경로 GP 축소는 perf 관측 도구 체감 성능에 직접적입니다.\n\n> waits for two tasks-trace RCU grace periods: one in perf_event_detach_bpf_prog() and one in perf_trace_event_unreg(). Each takes about 20 ms\n\n[원문 확인](https://lore.kernel.org/bpf/20261214-wip-bpf-detach-kprobe-gp-bn-v2-0-b14fc1b976d5@linux.dev/)\n\n**net: stmmac: bound XDP and XSK TX buffers to the descriptor length limits**\n\nstmmac_xdp_max_buf_len()으로 TX descriptor당 최대 길이를 정하고 XDP_TX·AF_XDP zero-copy에서 초과 프레임을 드롭하거나 풀 chunk가 한 descriptor에 맞지 않으면 -EOPNOTSUPP로 거부하는 net v2 패치입니다.\n\n영향: industrial SoC stmmac XDP/AF_XDP 경로에서 descriptor 길이 잘림·미프로그램 buffer2 DMA는 silent corruption 가능성이 있어, RT·저지연 XDP 호스트에서도 바운드 검사와 sysfs zero-copy 광고 일관성이 중요합니다. 2KiB chunk 살리기와 플래그 조정 방향은 확인이 필요합니다.\n\n> stmmac_xdp_enable_pool() now rejects XSK pools whose chunk size is larger than that limit.\n\n[원문 확인](https://lore.kernel.org/bpf/179726794350.3136.10813479456347839069@kernel.org/)\n\n**igb: fix RTNL assertions when resuming from runtime suspend**\n\nruntime resume 시 RTNL 없이 __igb_open()이 큐 수·NAPI를 갱신하며 ASSERT_RTNL()이 터지는 문제를 igb_rtnl_resume_task work로 옮기고, queue_mapping이 real tx 큐를 넘으면 modulo 대신 드롭하도록 net v8 시리즈 패치입니다.\n\n영향: Linutronix Cc 등 RT 통합 환경에서 runtime PM resume가 WARN·panic_on_warn을 유발하면 NIC bring-up이 RT 벤치를 막으므로, RPM 경로의 RTNL 분리와 잔여 igb_write_rss_key() assert는 검증 대상입니다.\n\n> On runtime resume, RTNL isn't held. This patch moves the real queue count update and the NAPI queue linking out of __igb_open() into a new work item\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/179726491883.3136.7682180599729390562@kernel.org/raw)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net/sched: sch_frag v3 — fragment state off per-CPU lock",
+      "url": "https://lore.kernel.org/linux-rt-devel/QDISC-R0QC.v3.r0.20261214121019-1@mojatatu.com/",
+      "note": "thread"
+    },
+    {
+      "title": "KVM x86/xen: IRQs left disabled in runstate update on PREEMPT_RT",
+      "url": "https://lore.kernel.org/linux-rt-devel/ayAxjk9s6dCtVQwK@seanjc-mac.roam.internal/",
+      "note": "thread"
+    },
+    {
+      "title": "veth: add Byte Queue Limits (BQL) support",
+      "url": "https://lore.kernel.org/bpf/20261214164113.34508-1-simon.schippers@tu-dortmund.de/",
+      "note": "thread"
+    },
+    {
+      "title": "Avoid tasks-trace grace periods when releasing kprobe and uprobe events",
+      "url": "https://lore.kernel.org/bpf/20261214-wip-bpf-detach-kprobe-gp-bn-v2-0-b14fc1b976d5@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "net: stmmac: bound XDP and XSK TX buffers to descriptor length limits",
+      "url": "https://lore.kernel.org/bpf/179726794350.3136.10813479456347839069@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "igb: fix RTNL assertions when resuming from runtime suspend",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/179726491883.3136.7682180599729390562@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "[REGRESSION] bpf: SCEV loop widening rejects packet access through pkt_ptr + loop counter",
+      "url": "https://lore.kernel.org/bpf/20261214100104.4015511-1-aurelien.deroide@exoscale.ch/",
+      "note": "thread"
+    },
+    {
+      "title": "Backporting helps bpf branch — SCEV widening follow-up",
+      "url": "https://lore.kernel.org/bpf/776c17ab04c306fa22115c825b280b571da9820e.camel@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-14T18:33:15.755Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
