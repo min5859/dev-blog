@@ -1,0 +1,130 @@
+{
+  "id": "2026-12-16-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-16 btrfs·TC RT회귀 — Linux Perf·RT",
+  "headline": "PREEMPT_RT에서 btrfs 커밋 라이브락·TC sch_frag 자기 교착 백포트와 SCHED_DEADLINE PI·6.1 LTS eBPF CVE 갭이 동시에 올라왔습니다.",
+  "date": "2026-12-16",
+  "summary": "stable 백포트와 net v3 후속에서 RT 스토리지·데이터플레인 회귀가 재현·검증되었고, 스케줄러·LTS verifier 쪽은 보안·정합성 이슈가 이어집니다. stmmac은 sysfs threaded NAPI 운용 방향이 정리되었습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "eBPF"
+  ],
+  "highlights": [
+    {
+      "title": "btrfs: PREEMPT_RT wait_for_commit() 라이브락 stable 백포트",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·btrfs sync/트랜잭션 커밋 경로 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261215145612.1295861-1-neelx@suse.com/",
+      "if": "완전 선점 RT에서 btrfs sync()를 RR·일반 우선순위가 섞어 쓰는 환경이라면",
+      "do": "Fixes 5fd76bf31ccfe 맥락의 trans_lock·trans_list 경로 회귀를 추적하고 stable 백포트 적용 여부를 확인하세요",
+      "verify": "wait_for_commit() 루프와 completed 트랜잭션이 trans_list에 남는지 lore 스레드 원문을 확인하세요"
+    },
+    {
+      "title": "net/sched sch_frag: per-CPU 락 제거 v3와 RT 재현",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·TC sch_fragment/act_mirred egress 재진입 경로 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/QDISC-R0QC.v3.r0.20261214121019-1@mojatatu.com/",
+      "if": "clsact·cascaded act_mirred로 sch_fragment()가 동일 CPU에서 재진입하는 TC·RT 데이터플레인을 다룬다면",
+      "do": "Fixes 20d677d389e7 후속 net v3 스택 sch_frag_state 변경을 따라가며 RT·비 RT 재현 노트를 대조하세요",
+      "verify": "Sebastian Andrzej Siewior의 Tested-by·재현 스레드와 QDISC v3 본문을 확인하세요"
+    },
+    {
+      "title": "sched/deadline: boosted task의 deadline donor 참조 유지",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "SCHED_DEADLINE·rt_mutex PI·PREEMPT_RT 스케줄러 통합 담당",
+      "verifyLink": "https://lore.kernel.org/all/9f2e480e-8ae4-4c3d-bfb3-fc4c102f827c@efficios.com/raw",
+      "if": "SCHED_DEADLINE PI와 FUTEX_LOCK_PI가 섞인 RT·deadline 워크로드를 운영한다면",
+      "do": "v15/v16 시리즈와 linux-rt-devel·stable 의존 패치 체인을 함께 추적하세요",
+      "verify": "Juri Lelli Reviewed-by와 dl_set_donor() 주석 개선이 반영된 v16 초안을 원문에서 확인하세요"
+    },
+    {
+      "title": "6.1.y: CVE-2026-98085 ld_abs backtracking follow-up 누락",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "6.1.y LTS·eBPF verifier ld_abs/서브프로그 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/c38806ca-f061-4315-955c-b42e101105e5@maze.io/",
+      "if": "6.1 LTS를 RT·관측 스택에 고정하고 CAP_BPF loader를 쓴다면",
+      "do": "6.6.164 대비 6.1.194 verifier 동작과 387b1baefbb7 백포트 대안을 평가하세요",
+      "verify": "6.1.y 트리에 follow-up 커밋 포함 여부를 maze 스레드 인용과 대조해 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**btrfs: fix a livelock in wait_for_commit() on PREEMPT_RT**\n\nPREEMPT_RT에서 trans_lock이 rt_mutex가 된 뒤 RR 우선순위 sync() 다수가 trans_list에서 completed 트랜잭션 제거를 막아 wait_for_commit()이 라이브락에 빠지는 문제를, 완료 전에 trans_list에서 먼저 제거하도록 btrfs_cleanup_one_transaction()·commit 경로를 재배치하는 stable 백포트 패치가 제출됐습니다.\n\n영향: 완전 선점 가능 RT 커널에서 btrfs sync()를 RR·일반 우선순위가 섞어 쓰면 파일시스템 전체가 커밋 대기에 갇힐 수 있어, RT 스토리지 통합은 Fixes 5fd76bf31ccfe 맥락의 우선순위 역전 회귀를 추적해야 합니다. stable 5.15+ 백포트 릴리스 일정은 확인이 필요합니다.\n\n> The offenders start looping in wait_for_commit() expecting the completed transactions to get off the trans_list\n\n> We simply delist the transactions before changing them to completed state. That breaks the loop condition.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261215145612.1295861-1-neelx@suse.com/)\n\n**net/sched: sch_frag: keep the fragment state off the per-CPU lock**\n\nsch_fragment()의 per-CPU sch_frag_data·nested-BH 락을 없애고 스택 sch_frag_state를 skb fake dst에 붙여 sch_frag_xmit()이 container_of()로 복구하는 net v3 수정에 Sebastian Andrzej Siewior가 PREEMPT_RT 재현·Tested-by·Reviewed-by와 스택 사용량·구조체 재배치 코멘트를 달았습니다.\n\n영향: TC clsact·cascaded act_mirred로 sch_fragment()가 같은 CPU에서 재진입하면 RT에서는 per-CPU spinlock 자기 교착이고 비 RT에서는 공유 상태 덮어쓰기가 나므로, RT 데이터플레인·TC 검증 담당은 Fixes 20d677d389e7 후속을 따라가야 합니다. net v3 머지·stable 백포ort 범위와 non-RT 덮어쓰기 쟁점에 대한 maintainer 답변은 확인이 필요합니다.\n\n> on PREEMPT_RT, takes the same spinlock again: a self-deadlock\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/QDISC-R0QC.v3.r0.20261214121019-1@mojatatu.com/)\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261215180733.ntXzcWsr@linutronix.de/)\n\n**sched/deadline: Hold a reference on the deadline donor of a boosted task**\n\nSCHED_DEADLINE PI 체인에서 donor task_struct가 조기 해제되면 boost된 태스크가 freed 메모리의 dl.pi_se를 읽는 UAF를 막기 위해 dl_set_donor()/dl_clear_donor()가 donor에 task 참조를 들고 rq lock 해제 뒤 put_task_struct() 하도록 하는 v15/v16 시리즈가 Juri Lelli Reviewed-by와 dl_set_donor() 주석 개선 합의를 받았습니다.\n\n영향: 타임아웃 있는 FUTEX_LOCK_PI만으로도 boost된 SCHED_OTHER가 무제한으로 앞서게 될 수 있는 클래스 간 PI UAF는 RT·deadline 혼용 워크로드의 스케줄링 보장을 깨므로, linux-rt-devel·stable 의존 패치 체인을 함께 봐야 합니다. v16에 rtmutex donor change 패치 포함·mainline 머지 및 6.16 이하 stable 선행 커밋 충족 여부는 확인이 필요합니다.\n\n> Reviewed-by: Juri Lelli <juri.lelli@redhat.com>\n\n[원문 확인](https://lore.kernel.org/all/9f2e480e-8ae4-4c3d-bfb3-fc4c102f827c@efficios.com/raw)\n\n**bpf: Fix missing zero extensions on pruned paths**\n\n6.18.y에 Daniel Borkmann의 verifier 패치 2건을 큐에 넣어 달라는 요청으로, 상태 pruning 전에 스칼라·arena pointer의 zero extension을 표시해 32비트 6.18에서 upper half stale 비트가 남는 문제를 고치려는 움직임이 보고됐습니다(신뢰도 medium).\n\n영향: eBPF verifier pruning 문제는 32비트 ARM 등 임베디드 RT 호스트에서 맵 접근 검증을 unsound하게 만들 수 있어, 6.18 LTS·ARMv7 QEMU 회귀를 추적하는 팀은 mainline 7ce090afbf72 대신 6.18용 backport 적용을 살펴봐야 할 수 있습니다. 6.18.y queue 반영 시점은 확인이 필요합니다.\n\n[원문 확인](https://lore.kernel.org/bpf/20261215-bpf-zext-6-18-v1-0-d32a88172720@kernel.org/)\n\n**6.1.y: ld_abs subprog exit backtracking fix (CVE-2026-98085) missing**\n\n6.1.y는 ee861486e377만 포함하고 CVE-2026-98085용 387b1baefbb7 follow-up이 없어, ld_abs 서브프로그 암시적 exit 뒤 precision backtracking이 caller 마스크로 callee insn을 걷는 unsound pruning이 남을 수 있음을 보고했습니다.\n\n영향: CAP_BPF 로더 환경에서 verifier precision 오류는 프로그램이 거부되거나 잘못 통과할 수 있어, 6.1 LTS를 RT·관측 스택에 고정한 팀은 6.6.164 대비 6.1.194 동작 차이와 backport 대안을 평가해야 합니다.\n\n> It does not have the follow-up 387b1baefbb7 (\"bpf: backtrack_insn(): Handle ld_{abs,ind} subprog exit edge\", CVE-2026-98085)\n\n[원문 확인](https://lore.kernel.org/bpf/c38806ca-f061-4315-955c-b42e101105e5@maze.io/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: stmmac: add platform flag to run NAPI in threaded mode**\n\nPREEMPT_RT에서 irq 스레드가 softirq/NAPI를 같은 CPU에 묶어 두는 문제를 per-NAPI kthread로 풀려던 stmmac 플랫폼 플래그 RFC에 Maxime Chevallier가 sysfs /sys/class/net/<if>/threaded 사용을 권하고 드라이버 기본값 추가는 불필요하다고 답했습니다.\n\n영향: 고속 stmmac에서 threaded NAPI로 softirq 부하를 CPU 간 재분산하는 튜닝은 RT 네트워킹 벤치의 일반적 수단이라, 플랫폼별 커널 플래그 대신 sysfs·netlink napi threaded 속성 운영이 현재 maintainer 방향입니다. Qualcomm 플랫폼의 기본 udev·스크립트 적용 여부는 확인이 필요합니다.\n\n> keep the NAPI work concentrated on the few CPUs that service the interrupts\n\n> Just use /sys/class/net/xxx/threaded, no need to put that in the driver.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/546001ab-983b-4882-bdd3-37b059baffb1@bootlin.com/)\n\n**ice: Fix page fault on XDP_PASS skb allocation failure**\n\nice 드라이버 XDP_PASS 경로에서 napi_build_skb() 실패 시 page fault로 oops하던 수정을 7.3.9에 수동 적용한 후 21시간·445M 프레임·스왑 압박 환경에서 rx_alloc_fail 카운터 0과 무 oops를 보고한 운영 follow-up입니다.\n\n영향: 메모리 압박·OVS 25G 운영 호스트에서 alloc 실패가 panic 대신 ethtool rx_alloc_fail로 계량되면 RT·고가용 네트워크 스택의 장애 격리가 개선되나, 수정 경로 자체는 아직 트래픽에서 충분히 검증되지 않았을 수 있습니다. 정식 stable 릴리스 반영 시점과 XDP 부착 시 동일 경로 검증 여부는 확인이 필요합니다.\n\n> rx_alloc_fail and rx_pg_alloc_fail are still 0 on both ports, after about 445M unicast frames\n\n> swap is full again (20 GiB), there have been about 315k direct reclaim stalls since boot\n\n[원문 확인](https://lore.kernel.org/bpf/E1xdWWq-00000001ynV-3ku1@kvm9.srvdr.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "btrfs: fix a livelock in wait_for_commit() on PREEMPT_RT",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261215145612.1295861-1-neelx@suse.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net/sched: sch_frag v3 — fragment state off per-CPU lock",
+      "url": "https://lore.kernel.org/linux-rt-devel/QDISC-R0QC.v3.r0.20261214121019-1@mojatatu.com/",
+      "note": "thread"
+    },
+    {
+      "title": "sch_frag PREEMPT_RT reproduction — Sebastian Andrzej Siewior",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261215180733.ntXzcWsr@linutronix.de/",
+      "note": "thread"
+    },
+    {
+      "title": "sched/deadline: deadline donor reference (OpenWall thread)",
+      "url": "https://lists.openwall.net/linux-kernel/2026/12/11/2630",
+      "note": "thread"
+    },
+    {
+      "title": "sched/deadline donor series — Juri Lelli reviewed",
+      "url": "https://lore.kernel.org/all/9f2e480e-8ae4-4c3d-bfb3-fc4c102f827c@efficios.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac threaded NAPI RFC — Bootlin",
+      "url": "https://lore.kernel.org/linux-rt-devel/546001ab-983b-4882-bdd3-37b059baffb1@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: zero extensions on pruned paths — 6.18.y queue request",
+      "url": "https://lore.kernel.org/bpf/20261215-bpf-zext-6-18-v1-0-d32a88172720@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "6.1.y CVE-2026-98085 ld_abs backtracking gap",
+      "url": "https://lore.kernel.org/bpf/c38806ca-f061-4315-955c-b42e101105e5@maze.io/",
+      "note": "thread"
+    },
+    {
+      "title": "ice XDP_PASS alloc failure fix — operational follow-up",
+      "url": "https://lore.kernel.org/bpf/E1xdWWq-00000001ynV-3ku1@kvm9.srvdr.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-15T18:29:03.907Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

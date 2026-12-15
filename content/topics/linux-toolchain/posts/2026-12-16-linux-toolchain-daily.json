@@ -1,0 +1,131 @@
+{
+  "id": "2026-12-16-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-16 Kconfig 해시 복구 — linux-toolchain",
+  "headline": "Kconfig host 해시 테이블 비트 파라미터 복원과 LoongArch klp-build·RfL workqueue·s390 rustc 플래그가 도구체인 축을 맞춥니다.",
+  "date": "2026-12-16",
+  "summary": "Julian Braha v2 시리즈는 make oldconfig 지연을 유발한 HASHTABLE 매크로 단순화를 되돌리고 kbuild/Kconfig CI 성능 복구를 노립니다. LoongArch livepatch 자동화, Rust workqueue·alloc·binder 할당, s390 rustc backchain 회귀 대응이 같은 주에 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "도구체인",
+    "Kbuild",
+    "Rust-for-Linux"
+  ],
+  "highlights": [
+    {
+      "title": "Kconfig host HASHTABLE 비트 파라미터 복원",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "Kconfig·host 도구 해시 테이블 및 linux-kbuild@ 추적 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20261215-b4-hashtable-fix-v2-0-36e49820a90e@gmail.com/",
+      "if": "make oldconfig·Kconfig host 해시 경로를 유지보수하거나 kbuild CI 성능 회귀를 추적한다면",
+      "do": "v2 0/3 요약의 버킷 체인·점유 버킷 분포 개선 수치와 1/3 호출부 정렬을 리뷰하고 이어지는 high-bit bucket·expr_lookup 변경을 함께 기다리세요",
+      "verify": "2/3·3/3 머지 일정은 확인 필요하며, 100회 oldconfig 벤치 재현 환경도 원문 스레드에서 확인하세요"
+    },
+    {
+      "title": "LoongArch klp-build livepatch 자동화",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "klp-build·objtool·LoongArch LLVM/GCC livepatch 도구체인 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20261215141916.16384-1-dongtai.guo@linux.dev/",
+      "if": "LoongArch에서 objtool·klp-build로 livepatch 모듈을 빌드·검증한다면",
+      "do": "v5 시리즈의 GCC 16·Clang 21/22 지원, extreme code model 플러그인, 통과한 klp-build self-test 목록을 arm64 기준과 대조하세요",
+      "verify": "PCALA64 로더·objtool ftrace 선행 패치와 upstream 통합 시점은 확인 필요합니다"
+    },
+    {
+      "title": "Rust workqueue OwnedQueue·ScopedWork",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust-for-Linux workqueue 바인딩·드라이버 코어 추적 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261215-rust-workqueue-v6-0-9143688862d7@google.com/",
+      "if": "RfL 드라이버에서 non-'static 데이터와 workqueue를 쓰는 패턴을 정리하려면",
+      "do": "v6의 OwnedQueue·drop 시 동기 취소 ScopedWork와 alloc_workqueue 헬퍼 분리·Clang 24 format-attribute 대응을 API 설계에 반영하세요",
+      "verify": "Tejun Heo 쪽 코어 리뷰·머지 일정과 Ordered workqueue 취소 fix 이후 ScopedWork 계약은 확인 필요합니다"
+    },
+    {
+      "title": "rust_binder 트랜잭션 벡터 KVVec 전환",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "rust_binder·Rust KVVec/kmalloc 정책 추적 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261215-binder-kvvec-v1-0-ff0fc90293bc@google.com/",
+      "if": "Rust binder가 userspace 크기에 가까운 할당으로 kmalloc WARN_ON을 볼 수 있다면",
+      "do": "KMALLOC_MAX_SIZE 초과 성장 시 kvmalloc/vmalloc 폴백 KVVec로 바꾸는 3패치 시리즈와 stable Fixes 후보를 함께 추적하세요",
+      "verify": "stable 큐·eafedbc7c050 백포트 범위와 프로덕션 WARN_ON 빈도는 확인 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**scripts: add bit count parameter back to the host hash table functions**\n\nJulian Braha v2 시리즈 1/3은 Kconfig용 scripts/include/hashtable.h에서 DECLARE/DEFINE 매크로가 버킷 크기 대신 비트 수를 받도록 0a3128e75108 단순화를 되돌리고, kconfig·modpost·gendwarfksyms 등 호출부를 맞춥니다.\n\n영향: Linus가 지적한 make oldconfig 지연 전제인 잘못된 해시 파라미터를 바로잡는 리팩터로, high-bit bucket 선택·expr_lookup XOR→add 변경과 함께 kbuild/Kconfig CI 성능 복구를 겨냥합니다.\n\n> Revert this simplification and update the callers of HASHTABLE_DECLARE() and HASHTABLE_DEFINE() accordingly.\n\n> the longest bucket chain shortening from an average of 631 entries to 24, and the number of occupied buckets increasing from an average of 6,316 to 16,382\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261215-b4-hashtable-fix-v2-1-36e49820a90e@gmail.com/)\n\n**LoongArch: Add livepatch build (KLP) support**\n\nGeorge Guo v5(19패치)는 Josh Poimboeuf klp-build 기반으로 LoongArch용 objtool/klp-diff·klp-build 플래그·GCC/LLVM extreme code model 플러그인을 넣어 GCC 16·Clang 21/22에서 livepatch 모듈 생성·로드·unload까지 자동화합니다.\n\n영향: arm64에서 검증된 objtool+klp-build 흐름을 LoongArch로 확장하며 PCALA64·GOT·static data 코드 모델 문제를 도구체인 플러그인으로 풉니다.\n\n> This series adds LoongArch support for the klp-build livepatch tooling, enabling automated livepatch module generation using objtool on LoongArch.\n\n> v5 gives static data the extreme (64-bit PC-relative) code model in klp-build's two builds, using a GCC plugin and an LLVM pass plugin\n\n[원문 확인](https://lore.kernel.org/llvm/20261215141916.16384-1-dongtai.guo@linux.dev/)\n\n**workqueue: OwnedQueue and ScopedWork**\n\nAlice Ryhl v6(5패치)는 Rust workqueue에 커스텀 workqueue 생성(OwnedQueue)·수명 연동 work item(ScopedWork)을 추가하고, builder/helper 분리·Clang 24 format-attribute 경고·DEBUG_OBJECTS_WORK 가드 등 리뷰 반영을 포함합니다.\n\n영향: non-'static 데이터로 workqueue를 쓰는 패턴이 공식 API로 정리되면 bindgen/C 헬퍼·workqueue 서브시스템 경계가 명확해집니다.\n\n> extends the Rust workqueue bindings with the ability to create custom workqueues (OwnedQueue), and introduces ScopedWork, a work item type that cancels synchronously on drop\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261215-rust-workqueue-v6-0-9143688862d7@google.com/)\n\n**rust: alloc: add `KBox::into_non_null`**\n\nAndreas Hindborg Ownable v24 시리즈 1/5는 kernel Box를 소비해 NonNull<T>를 반환하는 KBox::into_non_null 래퍼를 추가합니다(기존 into_raw의 타입 안전 편의).\n\n영향: FFI·자원 소유권 API에서 NonNull을 요구하는 호출부 보일러플레이트를 줄여 RfL alloc 표면 일관성에 기여합니다.\n\n> Add a method to consume a `Box<T, A>` and return a `NonNull<T>`. This is a convenience wrapper around `Self::into_raw`\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261215-unique-ref-v24-1-ceae387e3f20@kernel.org/)\n\n**rust_binder: use KVVec for transaction-bounded vectors**\n\nAlice Ryhl 3패치 시리즈 1/3은 트랜잭션 경계 내 벡터를 KVec에서 KVVec(kvmalloc/vmalloc 폴백)로 바꿔 KMALLOC_MAX_SIZE를 넘는 성장 시 ___kmalloc_large_node WARN_ON을 피합니다.\n\n영향: userspace 크기에 가까운 할당이 kmalloc 경로에 남으면 런타임 경고·실패가 나므로 RfL/Android 스택에서 할당 정책과 stable Fixes 후보를 함께 봐야 합니다.\n\n> they can still grow larger than KMALLOC_MAX_SIZE, which can lead to a WARN_ON() in certain cases. Thus, use kvmalloc() instead.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261215-binder-kvvec-v1-1-ff0fc90293bc@google.com/)\n\n**s390/rust: Use -Cforce-frame-pointers instead of -Ctarget-feature=+backchain**\n\nJan Polensky v3는 최신 rustc가 s390x에서 -Ctarget-feature=+backchain를 거부할 때 -Cforce-frame-pointers=y로 대체하고, CONFIG_RUST 가드와 rustc-option 프로브로 구 rustc(<1.102) 호환을 유지합니다.\n\n영향: 새 rustc로 s390 CONFIG_RUST 빌드가 깨지는 회귀를 Kbuild 플래그 프로브로 흡수해 IBM s390 Rust 커널 빌드를 이어갑니다.\n\n> error: target feature `backchain` cannot be enabled with `-Ctarget-feature`: use `-Cforce-frame-pointers` compiler flag instead\n\n> KBUILD_RUSTFLAGS += $(call rustc-option,-Ctarget-feature=+backchain,-Cforce-frame-pointers=y)\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261215142320.104843-1-japo@linux.ibm.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "hashtable-fix v2 1/3 — host HASHTABLE bits revert",
+      "url": "https://lore.kernel.org/linux-kbuild/20261215-b4-hashtable-fix-v2-1-36e49820a90e@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "hashtable-fix v2 0/3 — oldconfig 슬로우다운 요약",
+      "url": "https://lore.kernel.org/linux-kbuild/20261215-b4-hashtable-fix-v2-0-36e49820a90e@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "LoongArch klp-build livepatch v5",
+      "url": "https://lore.kernel.org/llvm/20261215141916.16384-1-dongtai.guo@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "Rust workqueue OwnedQueue ScopedWork v6",
+      "url": "https://lore.kernel.org/rust-for-linux/20261215-rust-workqueue-v6-0-9143688862d7@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Ownable v24 1/5 — KBox::into_non_null",
+      "url": "https://lore.kernel.org/rust-for-linux/20261215-unique-ref-v24-1-ceae387e3f20@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Ownable v24 0/3 — Ownable trait",
+      "url": "https://lore.kernel.org/rust-for-linux/20261215-unique-ref-v24-0-ceae387e3f20@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder KVVec 1/3",
+      "url": "https://lore.kernel.org/rust-for-linux/20261215-binder-kvvec-v1-1-ff0fc90293bc@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "rust_binder KVVec 0/3",
+      "url": "https://lore.kernel.org/rust-for-linux/20261215-binder-kvvec-v1-0-ff0fc90293bc@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "s390/rust rustc backchain vs force-frame-pointers v3",
+      "url": "https://lore.kernel.org/rust-for-linux/20261215142320.104843-1-japo@linux.ibm.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-15T18:22:58.352Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
