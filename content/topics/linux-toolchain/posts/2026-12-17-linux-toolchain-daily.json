@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-17-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-17 ftrace weak 논쟁 — linux-toolchain",
+  "headline": "ftrace 모듈 weak 처리 설계 대립, rq-offsets 파이프라인 제거, Clang이 virtio CAN·Amlogic C3 회귀를 건드리고 randconfig 시드 재현 버그가 v4로 수정됩니다.",
+  "date": "2026-12-17",
+  "summary": "linux-kbuild@에서는 ftrace weak __mcount_loc 를 빌드 후처리할지 ftrace 인프라·컴파일 타임 표시로 할지 Rostedt가 로더 개입을 거부했고, 스케줄러는 per-CPU rq_nr_pinned 로 rq-offsets 생성 단계를 없앴습니다. llvm@ 쪽 Clang 정적 분석이 virtio CAN·C3 미디어 ERR_PTR 잔류를 잡았고, randconfig KCONFIG_SEED 는 32비트 호스트 strtol 클램프를 strtoull 로 고칩니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "도구체인",
+    "Kbuild",
+    "Clang"
+  ],
+  "highlights": [
+    {
+      "title": "ftrace 모듈 weak __mcount_loc 빌드·로더 설계",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "ftrace·모듈 kbuild·linux-kbuild@ 추적 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20261216103549.2be70931@gandalf.local.home/",
+      "if": "모듈 ftrace·mcount weak 심볼과 linux-kbuild 빌드 후처리 논의를 따라간다면",
+      "do": "Rostedt 답신의 컴파일 타임 표시·부팅 시 소수 검사 선호와 Lawrence Lin RFC 0/2 mod-weak-mcount 프로토타입을 대조해 통합 방향을 정리하세요",
+      "verify": "sorttable.c 통합 대 별도 도구·strip-unneeded·비 x86 지원 범위는 확인 필요하며 원문 스레드를 보세요"
+    },
+    {
+      "title": "sched rq-offsets 제거·rq_nr_pinned",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "스케줄러·kbuild 오프셋 생성·linux-kbuild@ 추적 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20261216100618.853347-1-fangqiurong@kylinos.cn/",
+      "if": "migrate_disable 인라인·asm-offsets·missing-syscalls 파이프라인을 유지한다면",
+      "do": "per-CPU rq_nr_pinned 전환과 rq-offsets.c·Kbuild·makefiles.rst·SBOM 스크립트 정리가 런타임 동작 불변인지 패치 요약을 검토하세요",
+      "verify": "Vincent Mailhol v2 리뷰 이후 mainline 머지 일정과 모듈 migrate_* export 정책은 확인 필요합니다"
+    },
+    {
+      "title": "virtio CAN vqs[]·del_vq() Clang 회귀 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "virtio·CAN·Clang 커널 빌드·llvm@ 추적 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20261216175511.99239-1-elkin@google.com/",
+      "if": "virtio CAN 드라이버의 probe 실패·suspend·remove 경로를 다룬다면",
+      "do": "find_vqs 실패 후 memset 정리와 virtio_reset_device() 순서 변경이 stable Cc 후보인지 Fixes 커밋과 함께 추적하세요",
+      "verify": "하드웨어 없이 linux-next 기준만 검증된 점과 실제 virtio CAN restore 재현 여부는 확인 필요합니다"
+    },
+    {
+      "title": "randconfig KCONFIG_SEED 32비트 재현 수정",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "Kconfig·randconfig·linux-kbuild@·32비트 호스트 CI 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20261215231615.11165-1-singhpriyanshu9838@gmail.com/",
+      "if": "randconfig CI나 KCONFIG_SEED 로 config 재현 실험을 돌린다면",
+      "do": "v4 0/2의 strtol→strtoull 수정과 validation·KCONFIG_WERROR·scripts/kconfig/tests/randconfig_seed 회귀 테스트를 호스트 아키에 맞게 적용 여부를 보세요",
+      "verify": "Julian Braha ERANGE 처리 반영 후 Reviewed-by 상태와 KCONFIG_WERROR 기본값·기존 스크립트 호환은 확인 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**can: virtio: clear vqs[] on error and reset device in del_vq()**\n\nvirtio_find_vqs() 실패 시 priv->vqs[] 에 ERR_PTR·해제된 포인터가 남는 문제를 memset으로 정리하고, virtio_can_del_vq() 에서 virtio_reset_device() 를 !vq 가드 앞으로 옮겨 실패한 restore 이후 unbind 시 WARN 을 피합니다.\n\n영향: Clang 정적 분석으로 발견된 부분 실패·suspend 복구 경로의 use-after-free·ERR_PTR 역참조 클래스를 virtio CAN 스택에서 막으며 stable 후보(Cc: stable)로 배포물 안정성에 직결됩니다.\n\n> subsequent virtio_can_remove() or virtio_can_freeze() calls virtio_can_del_vq(), bypasses its `if (!vq)` guard, and passes the ERR_PTR() or dangling virtqueue pointer\n\n> Fixes: 083082a4e6d8 (\"can: virtio: Add virtio CAN driver\")\n> Cc: stable@vger.kernel.org\n\n[원문 확인](https://lore.kernel.org/llvm/20261216175511.99239-1-elkin@google.com/)\n\n**media: amlogic: c3: clear src_pad on error in enable_streams()**\n\nElkin Cruz v2 3패치가 C3 MIPI/ISP enable_streams() 실패 시 src_pad 에 남는 ERR_PTR 를 NULL 로 되돌리고, ISP core 는 media_pad_remote_pad_unique() 실패 시 disable 까지 호출합니다(3/3만 Fixes: 유지).\n\n영향: 신규 Clang 커널 버그 클래스 분석기가 잡은 상태 오염·멀티패드 파이프에서의 ERR_PTR 역참조를 방어하며 llvm@ 에서 도구 출력이 실제 드라이버 수정으로 이어지는 사례로 보입니다.\n\n> These were originally flagged through a new Clang static analysis checks for kernel bug classes I am developing\n\n> c3_isp_core_disable_streams() sees `if (core->src_pad)` evaluate true and dereferences the ERR_PTR().\n\n[원문 확인](https://lore.kernel.org/llvm/20261216173820.59433-1-elkin@google.com/)\n\n[원문 확인](https://lore.kernel.org/llvm/20261216173820.59433-4-elkin@google.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**ftrace: Drop weak function entries of modules at build time**\n\nSteven Rostedt는 David Laight의 모듈 로더·ELF 재배치로 weak __mcount_loc 를 처리하자는 제안에 반해, 컴파일 타임에 weak 함수를 표시하고 부팅 시 소수 항목만 검사하는 쪽을 선호하며 모듈 로더에 ftrace 전용 코드를 넣지 말자고 답했습니다.\n\n영향: Lawrence Lin RFC가 제안하는 scripts/mod-weak-mcount 빌드 후처리와 런타임 로더 개입 중 어디에 비용·복잡도를 둘지가 linux-kbuild·ftrace 유지보수자의 통합 설계를 좌우합니다.\n\n> If all it takes is marking the weak functions at compile time and checking them at boot up (since there's very few of them) then just let ftrace infrastructure handle it.\n\n> Patch 1 adds a host tool that is run on each module after it is linked. It drops the __mcount_loc entries that are in no function symbol\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261216103549.2be70931@gandalf.local.home/)\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-kbuild/20261212-ftrace-mod-weak-buildtime-v1-0-65531f7459df@gmail.com/raw)\n\n**sched: Replace nr_pinned offset hack with a dedicated per-CPU counter**\n\nmigrate_disable()/enable() 인라인이 incomplete struct rq 대신 생성된 RQ_nr_pinned 오프셋으로 rq->nr_pinned 를 건드리던 방식을 per-CPU rq_nr_pinned 로 바꾸고, kernel/sched/rq-offsets.c·include/generated/rq-offsets.h·Kbuild 규칙과 kbuild 문서·SBOM 하드코딩 의존성을 제거합니다.\n\n영향: 스케줄러 인라인 경로는 그대로 두면서 kbuild 오프셋 생성 파이프라인 한 단계가 사라져 missing-syscalls 가 asm-offsets 만 의존하게 되므로 kbuild·CI 유지보수 부담이 줄어듭니다.\n\n> Replace it with a per-CPU variable rq_nr_pinned. The runqueue address is no longer computed; CONFIG_DEBUG_PREEMPT adds a __this_cpu_preempt_check() call, and runtime behaviour is unchanged.\n\n> This removes rq-offsets.c, its Kbuild rule, the generated include and the remaining references in the kbuild docs and SBOM script\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261216100618.853347-1-fangqiurong@kylinos.cn/)\n\n**kconfig: randconfig: fix 32-bit KCONFIG_SEED replay and add validation**\n\nv4 시리즈는 KCONFIG_SEED 파싱을 strtol→strtoull 로 고쳐 32비트 호스트에서 0x80000000 이상 시드가 LONG_MAX 로 깎이던 버그를 없애고, 2/2에서 형식 검증·KCONFIG_WERROR·clock fallback·scripts/kconfig/tests/randconfig_seed 회귀 테스트를 추가합니다.\n\n영향: randconfig CI·재현 가능한 config 실험에서 절반 가까운 시드가 32비트 빌드 호스트에서 재생 불가했던 문제를 막아 kbuild 테스트 신뢰도가 올라갑니다.\n\n> valid unsigned 32-bit seeds in [0x80000000, 0xFFFFFFFF] exceed LONG_MAX (0x7FFFFFFF), so strtol() clamps them to 0x7FFFFFFF.\n\n> Patch 1/2 is a minimal bugfix switching strtol() to strtoull() so 32-bit hosts stop clamping seeds >= 0x80000000 to LONG_MAX\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261215231615.11165-2-singhpriyanshu9838@gmail.com/)\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261215231615.11165-1-singhpriyanshu9838@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ftrace: Drop weak function entries — Rostedt 답신",
+      "url": "https://lore.kernel.org/linux-kbuild/20261216103549.2be70931@gandalf.local.home/",
+      "note": "thread"
+    },
+    {
+      "title": "ftrace mod-weak-mcount RFC 0/2",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kbuild/20261212-ftrace-mod-weak-buildtime-v1-0-65531f7459df@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "sched: rq_nr_pinned per-CPU counter",
+      "url": "https://lore.kernel.org/linux-kbuild/20261216100618.853347-1-fangqiurong@kylinos.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "can: virtio: clear vqs[] on error",
+      "url": "https://lore.kernel.org/llvm/20261216175511.99239-1-elkin@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "media: amlogic: c3 enable_streams ERR_PTR — 시리즈 cover",
+      "url": "https://lore.kernel.org/llvm/20261216173820.59433-1-elkin@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "media: amlogic: c3 ISP core disable_streams",
+      "url": "https://lore.kernel.org/llvm/20261216173820.59433-4-elkin@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "kconfig randconfig seed strtoull — 패치 2/2",
+      "url": "https://lore.kernel.org/linux-kbuild/20261215231615.11165-2-singhpriyanshu9838@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "kconfig randconfig seed v4 0/2 요약",
+      "url": "https://lore.kernel.org/linux-kbuild/20261215231615.11165-1-singhpriyanshu9838@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-16T18:32:36.521Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

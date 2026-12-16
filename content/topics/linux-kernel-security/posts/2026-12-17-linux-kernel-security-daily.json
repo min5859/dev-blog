@@ -1,0 +1,129 @@
+{
+  "id": "2026-12-17-linux-kernel-security-daily",
+  "topic": "linux-kernel-security",
+  "title": "2026-12-17 NVMe 키링 전환 — 커널 보안",
+  "headline": "NVMe fabrics 인증이 커널 키링 dhchap으로 옮겨지고, kstack_erase 성능·키링 문서 수정이 linux-hardening에서 이어집니다.",
+  "date": "2026-12-17",
+  "summary": "Hannes Reinecke의 nvme-auth v10이 DH-HMAC-CHAP·TLS 비밀을 struct key와 .nvme 키링으로 통합합니다. Usama Arif는 KSTACK_ERASE 스택 지우기에 512바이트 이상 구간만 memset64()를 쓰는 하이브리드를 제안했습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "보안"
+  ],
+  "highlights": [
+    {
+      "title": "nvme-auth: switch to use the kernel keyring",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "NVMe-oF/TLS 인증·커널 키링·nvme-cli 유지보수",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261216-dhchap-keyring-v4-v10-0-2aa8028e00fa@kernel.org/",
+      "if": "NVMe-oF DH-HMAC-CHAP·TLS 배포나 nvme-cli·sysfs 인증 경로를 운영한다면",
+      "do": "v10의 dhchap 키 타입·kxchap_host_key/kxchap_ctrl_key sysfs와 키링 ABI 변경을 반영할 계획을 세우세요",
+      "verify": "lore v10 스레드와 Martin Belanger의 nvme-keysd 검증 메일에서 키 시리얼 유지·reset/reconnect 회전 동작을 확인하세요"
+    },
+    {
+      "title": "x86/kstack_erase: Use memset64() for large stack fills",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "x86 커널 하드닝(stackleak)·클라우드 호스트 성능 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261216140909.1386508-1-usama.arif@linux.dev/",
+      "if": "CONFIG_KSTACK_ERASE·stackleak를 켠 x86 호스트에서 syscall 오버헤드를 본다면",
+      "do": "512바이트 초과 구간만 memset64()를 쓰는 하이브리드 패치와 벤치 결과를 리뷰 큐에 올리세요",
+      "verify": "Usama Arif 스레드와 Kees Cook의 컴파일러 lowering 질의 답변을 읽고 merge 방향을 따라가세요"
+    },
+    {
+      "title": "Documentation/security/keys: fixup function name",
+      "priority": "하",
+      "impactType": "api-abi",
+      "affectedAudience": "커널 키링·보안 문서 유지보수",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/ayKT_NCVXxqha0_5@rotor.lan/",
+      "if": "struct key 연동 코드나 만료·철회 검사를 문서만 보고 구현한다면",
+      "do": "validate_key()가 아니라 key_validate()를 호출하도록 로컬 패치·문서를 맞추세요",
+      "verify": "Ben Boeckel Reviewed-by가 달린 keys/core.rst 수정 스레드를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**Linux 5.10.276 longterm · EOL**\n\n2026-12-01 v5.10.276(260건급 백포트)이 5.10.y 마지막 공식 릴리스로 태그됐으며, 모듈 ELF 파서 OOB, vfio read-only mmap의 mprotect 승격 차단, USB io_edgeport UAF 시리즈 등이 포함됩니다.\n\n영향: 업스트림 5.10.y EOL 이후 커뮤니티 CVE 백포트가 끊기므로 상위 브랜치 이전 일정을 거버넌스에 반영해야 합니다. CIP 5.10.276-cip 등 다운스트림 포크의 후속 CVE 커버리지 범위는 확인이 필요합니다.\n\n> These are the last releases for the 5.15.x and 5.10.x series, they are now at their end of life.\n\n[원문 확인](https://lwn.net/Articles/1110634/)\n\n**Linux 5.15.227 longterm · EOL**\n\n2026-12-01 v5.15.227(313건급 백포트)이 5.15.y 최종 공식 릴리스로, Bluetooth hci_scodata_packet skb 길이 검사, vfio ROM mmap 하드닝, USB io_edgeport UAF 묶음 등이 실렸습니다.\n\n영향: 5.15 upstream 유지보수 종료로 잔류 배포는 강제 마이그레이션과 잔여 CVE 노출을 보안 정책에 명시해야 합니다.\n\n> Greg Kroah-Hartman has announced the release of the 5.15.227 and 5.10.276 kernels.\n\n[원문 확인](https://lwn.net/Articles/1110634/)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**Linux 7.3.9 stable**\n\n2026-12-14 태그 v7.3.9 stable에 약 510건 백포트가 실렸고, ChangeLog에는 USB gadgetfs 마운트 실패 UAF, usb-storage UAF·hang, netfilter conntrack helper 재배치·/proc 노출 버그 등이 포함됩니다.\n\n영향: Greg K-H가 7.3.y 사용자 전원 업그레이드를 요구했으며, gadgetfs·conntrack 클래스 수정을 적용하지 않으면 syzkaller·NAT/방화벽 경로의 메모리 안전 결함이 남습니다. 510건 전체와 공개 CVE·syzbot 보고 간 일대일 매핑은 확인이 필요합니다.\n\n> I'm announcing the release of the 7.3.9 kernel. All users of the 7.3 kernel series must upgrade.\n\n[원문 확인](https://lkml.iu.edu/hypermail/linux/kernel/2612.1/18168.html)\n\n**Linux 6.1.195 longterm**\n\n2026-12-14 v6.1.195 longterm(436건 백포트)에 gadgetfs UAF, usb-storage onetouch UAF, netfilter conntrack helper extension 재배치 방지 등이 ChangeLog에 포함됩니다.\n\n영향: 6.1 LTS는 엔터프라이즈·임베디드 표준이라 USB 가젯·conntrack UAF 백포트는 방화벽/NAT SLA와 장기 지원 보안 큐에 바로 반영해야 합니다.\n\n> USB: gadget: Fix UAF in gadgetfs_fill_super()\n\n[원문 확인](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.1.195)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**nvme-auth: switch to use the kernel keyring**\n\nHannes Reinecke v10(11패치)가 NVMe DH-HMAC-CHAP·TLS 비밀을 자체 구조 대신 struct key와 신규 dhchap 키 타입(.nvme 키링)으로 옮기고, kxchap_host_key/kxchap_ctrl_key로 사전 등록 키 시리얼을 받으며 sysfs·configfs·ABI 문서를 갱신합니다. v10 changelog에는 sashiko 지적 반영과 타깃 per-queue 키 참조 등이 들어갔습니다.\n\n영향: 커맨드라인에만 비밀을 실어야 하던 모델에서 벗어나 외부 키 스토어·nvme-keysd 같은 에이전트가 keyctl로 회전할 수 있어, fabrics 인증 배포·감사 요구에 맞는 키 수명주기 설계가 가능해집니다. Sashiko가 지적한 nvme_tls_psk_validate_key() 미초기화 ret·nvme_auth_clear_key() NULL 검사가 v10에 완전히 반영됐는지, sysfs 재인증 vs reset/reconnect만으로 키 회전하는 UX가 v11 ABI 문구에 정리되는지는 확인이 필요합니다.\n\n> So this patchset switches the authentication code over to use\n'struct key' to hold DH-HMAC-CHAP secrets.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261216-dhchap-keyring-v4-v10-0-2aa8028e00fa@kernel.org/)\n\nMartin Belanger는 v9에서 nvme-keysd·KASAN 환경으로 fabrics DH-HMAC-CHAP 호스트 동작을 검증했습니다.\n\n> nvme-keysd updates the key, and the serial stays the same\n- the next controller reset or reconnect uses the new secret, without\n  a write to sysfs\n\n[원문 확인](https://lore.kernel.org/linux-hardening/68e91edf-4b52-43f0-830f-75f6fc30785b@gmail.com/)\n\n**x86/kstack_erase: Use memset64() for large stack fills**\n\nUsama Arif가 Kees Cook·David Laight 스레드에 답하며 컴파일러가 8바이트 poison 루프를 rep stosq로 내리지 않음을 보여주고, 512바이트 초과 구간만 memset64()를 쓰는 하이브리드가 짧은 syscall 벤치에서 전역 memset64보다 낫다고 정리했습니다.\n\n영향: CONFIG_KSTACK_ERASE/stackleak 오버헤드가 커지면 대규모 호스트에서 하드닝 비활성화 압력이 생기므로, 성능 회귀 없이 스택 잔여 데이터를 지우는 구현 합의가 배포 정책에 직결됩니다. David Laight의 전 길이 rep stosq 선호와 하이브리드 접근의 최종 merge 여부는 확인이 필요합니다.\n\n> So the patch keeps the loop for short spans and calls memset64()\nonly above 512 bytes.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261216140909.1386508-1-usama.arif@linux.dev/)\n\n**Documentation/security/keys: fixup function name**\n\nDocumentation/security/keys/core.rst에서 잘못 적힌 validate_key()를 실제 API인 key_validate()로 수정하는 1줄 문서 패치에 Ben Boeckel이 Reviewed-by를 다시 달았습니다.\n\n영향: 키링 API 문서 오류는 NVMe dhchap 연동 등 struct key 사용자가 만료·철회 검사 호출을 잘못 구현하게 만들 수 있어, 하드닝 리뷰 스레드에서도 함께 추적됩니다.\n\n> -\tint validate_key(struct key *key);\n+\tint key_validate(struct key *key);\n\n[원문 확인](https://lore.kernel.org/linux-hardening/ayKT_NCVXxqha0_5@rotor.lan/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "nvme-auth dhchap keyring v10",
+      "url": "https://lore.kernel.org/linux-hardening/20261216-dhchap-keyring-v4-v10-0-2aa8028e00fa@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "nvme-keysd DH-HMAC-CHAP host test",
+      "url": "https://lore.kernel.org/linux-hardening/68e91edf-4b52-43f0-830f-75f6fc30785b@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "x86/kstack_erase memset64 hybrid",
+      "url": "https://lore.kernel.org/linux-hardening/20261216140909.1386508-1-usama.arif@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "Kees Cook compiler lowering question",
+      "url": "https://lore.kernel.org/linux-hardening/202612142037.3DA1709B0@keescook/",
+      "note": "thread"
+    },
+    {
+      "title": "keys core.rst key_validate fixup",
+      "url": "https://lore.kernel.org/linux-hardening/ayKT_NCVXxqha0_5@rotor.lan/",
+      "note": "thread"
+    },
+    {
+      "title": "Linux 7.3.9 stable announcement",
+      "url": "https://lkml.iu.edu/hypermail/linux/kernel/2612.1/18168.html",
+      "note": "thread"
+    },
+    {
+      "title": "ChangeLog-7.3.9",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.9",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-6.1.195",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.1.195",
+      "note": "changelog"
+    },
+    {
+      "title": "5.10/5.15 final LTS releases (LWN)",
+      "url": "https://lwn.net/Articles/1110634/",
+      "note": "article"
+    },
+    {
+      "title": "ChangeLog-5.10.276",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.10.276",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-5.15.227",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.15.227",
+      "note": "changelog"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-16T18:28:23.324Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

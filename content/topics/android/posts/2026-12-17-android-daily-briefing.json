@@ -1,0 +1,113 @@
+{
+  "id": "2026-12-17-android-daily-briefing",
+  "topic": "android",
+  "title": "2026-12-17 wrapfd·r8152 — Android 커널",
+  "headline": "android16-6.12에서 wrapfd CLOEXEC 레이스를 막고 r8152 suspend 데드락·Rust Binder 초기화 실패 경로를 수정했습니다.",
+  "date": "2026-12-17",
+  "summary": "ACK android16-6.12 쪽은 wrapfd 보안 순서 수정과 USB 랜·Rust Binder 회귀 수정이 눈에 띕니다. GKI vendor hook 정리 revert는 벤더 reclaim·shadow 통계 확장에 재적용 여부를 점검할 신호입니다.",
+  "tags": [
+    "안드로이드",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "wrapfd: fd 노출 전 close_on_exec 설정",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "Android wrapfd 사용자 공간·프레임워크, ACK android16-6.12 백포트",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/04fa9d0fc3dd588344895c05f10dd99944ee462a",
+      "if": "android16-6.12에서 wrapfd를 exec 상속·fd 누수 관점으로 검토 중이라면",
+      "do": "`publish_wrap()`이 `fd_install()` 이전에 `set_close_on_exec()`를 호출하는지 커밋과 로컬 트리를 대조하세요",
+      "verify": "원문 커밋에서 fdtable 노출 전 CLOEXEC 설정 인용을 확인하세요"
+    },
+    {
+      "title": "r8152: RTNL 아래 PM notifier 등록 제거",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "USB 랜 동글·도킹을 쓰는 Android/Chrome OS 디바이스, android16-6.12 ACK",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/8ab99d0de4311d43a233d03e22661f786fb1c1f9",
+      "if": "슬립 중 USB 이더넷 hotplug 후 기상·suspend이 멈추는 이슈를 재현 중이라면",
+      "do": "PM notifier 등록/해제가 probe·disconnect로 옮겨졌는지와 `rtl8152_close()` runtime PM 동기화 변경을 머지 계획에 반영하세요",
+      "verify": "원문에서 RTNL 대기와 suspend 데드락 시나리오 설명을 읽어보세요"
+    },
+    {
+      "title": "rust_binder: binderfs 실패 시 shrinker 정리",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "Rust Binder/BinderFS 담당, android16-6.12 ACK",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/e6ee543f39ef50bbdb45bf887a0cc6be0d414229",
+      "if": "Rust Binder 모듈 로드 실패·binderfs 초기화 오류 경로를 스트레스 테스트한다면",
+      "do": "초기화 실패 시 shrinker unregister와 `list_lru` 정리가 오류 경로에 들어갔는지 빌드된 이미지로 확인하세요",
+      "verify": "커밋 메시지의 shrinker unregister 인용을 원문과 대조하세요"
+    },
+    {
+      "title": "GKI vendor hook revert( shadow node·LRU reclaim )",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "GKI vendor hook·ABI 관리, 메모리 reclaim 커스터마이즈 벤더",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/4171c61a9fca8249ec6eb91ac4101463b058bd97",
+      "if": "out-of-tree에서 `android_vh_count_shadow_nodes` 또는 legacy LRU reclaim hook에 기대고 있다면",
+      "do": "android16-6.12 업데이트 전 hook 제거 revert가 트리에 포함됐는지와 대체 구현 필요 여부를 ABI 목록 기준으로 점검하세요",
+      "verify": "shadow node hook 제거 커밋 원문을 확인하고, LRU hook 제거 커밋은 인용 검증이 불완전하므로 단정 없이 diff만 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ANDROID: wrapfd: Set close_on_exec before wrapfd is visible**\n\n`publish_wrap()`에서 `fd_install()` 전에 `set_close_on_exec()`를 호출하도록 순서를 바꿔 fdtable에 노출되기 전에 FD_CLOEXEC가 설정되게 했습니다.\n\n영향: fd 설치와 CLOEXEC 설정 사이에 fork+exec가 끼면 wrapfd가 exec 후에도 남을 수 있어 보안·fd 누수 클래스의 레이스를 막습니다.\n\n> set the close_on_exec flag in the fdtable before installing the wrapfd.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/04fa9d0fc3dd588344895c05f10dd99944ee462a)\n\n**FROMGIT: r8152: do not (un)register the PM notifier under RTNL**\n\nr8152 USB 이더넷 드라이버에서 PM notifier 등록/해제를 `ndo_open`/`ndo_close`(RTNL 보유) 밖인 probe/disconnect로 옮기고, `rtl8152_close()` 시작 시 runtime PM 동기화를 강화했습니다.\n\n영향: 슬립 중 USB 랜 카드 hotplug 시 RTNL과 PM notifier 체인 rwsem 역순 대기로 suspend·기상이 멈출 수 있는 데드락 및 teardown 레이스를 수정합니다.\n\n> the suspend attempt and every task waiting on RTNL can deadlock, leaving the device unable to wake up.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/8ab99d0de4311d43a233d03e22661f786fb1c1f9)\n\n**FROMGIT: rust_binder: unregister shrinker if binderfs initialization fails**\n\n`BinderModule::init()`에서 binderfs 초기화 실패 시 이미 등록된 shrinker와 `list_lru`를 정리·unregister하도록 오류 경로를 수정했습니다.\n\n영향: 초기화 실패 후 shrinker가 남으면 reclaim 콜백과 teardown이 경합할 수 있어 Rust Binder 드라이버 로드 실패 시 커널 안정성에 영향을 줍니다.\n\n> Unregister the shrinker on this error path before destroying its list_lru\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/e6ee543f39ef50bbdb45bf887a0cc6be0d414229)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Revert \"ANDROID: GKI: add vendor hook in count_shadow_nodes\"**\n\n`android_vh_count_shadow_nodes` vendor hook 추가 커밋을 revert해 shadow node 집계 경로의 hook을 제거했습니다.\n\n영향: GKI ABI 표면을 줄여 LTS 머지 부담을 낮추나, shadow node 통계를 hook으로 확장하던 벤더는 android16-6.12 업데이트 시 재적용이 필요합니다.\n\n> The hook android_vh_count_shadow_nodes is not used by any vendor, so remove it\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/4171c61a9fca8249ec6eb91ac4101463b058bd97)\n\n**Revert \"ANDROID: mm: add vendor hooks to optimize legacy LRU direct reclaim\"**\n\n미사용 vendor hook `android_vh_reclaim_target_lruvec_exit`와 `android_vh_scan_page_skip_current_prio` 및 vmscan 연동 코드를 되돌려 제거했습니다.\n\n영향: 향후 LTS 머지 충돌을 줄이지만, ABI 목록에 없던 hook에 의존하던(out-of-tree) 벤더 코드가 있으면 reclaim 동작 확장이 깨질 수 있습니다. 공개 벤더 트리 외 비공개 hook 사용처는 확인이 필요합니다.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/1a9bc450b53e8e22e0260ac965486ba7cd92a8f8)\n\n**ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv**\n\n기존 aarch64 GKI AutoFDO 프로파일(`:gki/aarch64/afdo/kernel.afdo`)을 `kernel_aarch64_tv` 빌드 타깃에도 활성화했습니다.\n\n영향: Android 16 TV(6.12.81) 측정에서 콜드 부트·런처 TTFD 등이 유의하게 개선되고 메모리 회귀는 없었다고 보고되어, TV GKI 이미지의 부팅·체감 성능에 영향을 줄 수 있습니다. 프로덕션 TV 제품군 전체에 동일 프로파일이 기본 채택되는지는 이 커밋만으로는 불명합니다.\n\n> Enable the existing aarch64 AutoFDO profile (:gki/aarch64/afdo/kernel.afdo) for the kernel_aarch64_tv target.\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/1a18188ccd1b69e5e2c55324fdebde0d9964a78a)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ANDROID: wrapfd: Set close_on_exec before wrapfd is visible",
+      "url": "https://android.googlesource.com/kernel/common/+/04fa9d0fc3dd588344895c05f10dd99944ee462a",
+      "note": "commit"
+    },
+    {
+      "title": "FROMGIT: r8152: do not (un)register the PM notifier under RTNL",
+      "url": "https://android.googlesource.com/kernel/common/+/8ab99d0de4311d43a233d03e22661f786fb1c1f9",
+      "note": "commit"
+    },
+    {
+      "title": "FROMGIT: rust_binder: unregister shrinker if binderfs initialization fails",
+      "url": "https://android.googlesource.com/kernel/common/+/e6ee543f39ef50bbdb45bf887a0cc6be0d414229",
+      "note": "commit"
+    },
+    {
+      "title": "Revert \"ANDROID: GKI: add vendor hook in count_shadow_nodes\"",
+      "url": "https://android.googlesource.com/kernel/common/+/4171c61a9fca8249ec6eb91ac4101463b058bd97",
+      "note": "commit"
+    },
+    {
+      "title": "Revert \"ANDROID: mm: add vendor hooks to optimize legacy LRU direct reclaim\"",
+      "url": "https://android.googlesource.com/kernel/common/+/1a9bc450b53e8e22e0260ac965486ba7cd92a8f8",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: GKI: Enable AutoFDO for kernel_aarch64_tv",
+      "url": "https://android.googlesource.com/kernel/common/+/1a18188ccd1b69e5e2c55324fdebde0d9964a78a",
+      "note": "commit"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-16T18:04:23.149Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/android-newsletter-from-dossier-ko.md"
+  }
+}

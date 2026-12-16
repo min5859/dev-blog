@@ -1,0 +1,95 @@
+{
+  "id": "2026-12-17-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-17 MSM GMEM V2 uAPI — GPU·AI",
+  "headline": "Adreno GMEM ioctl v2와 drm_print rodata 절감, xe/backport용 TTM 정리 패치가 dri-devel에서 동시에 논의됐습니다.",
+  "date": "2026-12-17",
+  "summary": "drm/msm은 mesh shading 이후 드러난 GMEM aperture 값 불일치를 MSM_PARAM_GMEM_BASE_V2로 보완하고 Mesa MR과 맞춥니다. TTM null move의 ttm_tt 정리와 DRM printk 접두사 런타임 통합도 stable 큐·리뷰 단계에 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "drm",
+    "gpu"
+  ],
+  "highlights": [
+    {
+      "title": "MSM_PARAM_GMEM_BASE_V2로 userspace에 실제 gmem_base 노출",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/msm·Mesa freedreno·Qualcomm Adreno A650+ bring-up 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261216-b4-msm-gmem-base-a7xx-v2-0-2e079d2b7264@gmail.com/",
+      "if": "Adreno/Freedreno에서 GMEM aperture 오프셋 ioctl에 의존하는 mesh shading·GMEM 매핑 경로를 다룬다면",
+      "do": "커널 v2와 Mesa MR(커버에 링크된 halves) 적용 순서를 맞추고, 구 MSM_PARAM_GMEM_BASE 하위호환 동작은 A6xx gen3~A7xx에서 그대로인지 확인하세요",
+      "verify": "dri-devel v2 커버와 uapi 정의 스레드, Mesa merge request 원문을 열어 파라미터 값과 플랫폼별 legacy 응답을 대조하세요"
+    },
+    {
+      "title": "ttm_bo_move_null()에서 불필요한 ttm_tt destroy",
+      "priority": "중",
+      "impactType": "backport",
+      "affectedAudience": "drm/ttm·Intel xe·stable 6.12/6.8+ 백포트 추적 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261216145319.838003620@linuxfoundation.org/",
+      "if": "Intel xe VRAM placement나 TTM BO null move 경로를 stable 6.12(또는 v6.8+ 백포트)에 따라간다면",
+      "do": "upstream e950f467가 6.12-stable 큐(517/747)에 있는지와 Fixes dd08ebf6c352(xe 도입) 태그를 릴리스 노트·백포트 계획에 반영하세요",
+      "verify": "해당 lore 스레드에서 머지·태그 시점은 메일만으로는 확인되지 않았으므로, stable 트리와 원문 패치 설명을 직접 확인하세요"
+    },
+    {
+      "title": "drm_print 접두사 런타임 통합으로 .rodata 절감",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "drm/core·drm_print 사용자(GPU KMD)·임베디드 !CONFIG_PRINTK 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261216-drm-err-shrink-v3-1-37a6c325f498@gmail.com/",
+      "if": "i915/xe/amdgpu 등 대형 DRM 모듈 바이너리 크기나 !CONFIG_PRINTK 빌드를 관리한다면",
+      "do": "v3 cover의 rodata 측정(약 37KB 절감)과 Thomas Zimmermann Acked-by를 기준으로 리뷰 우선순위를 잡으세요",
+      "verify": "dmesg 포맷 유지 주장과 Sashiko의 !CONFIG_PRINTK expression context 지적에 대한 v3 반영 여부는 별도 스레드 답변을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/msm: Add MSM_PARAM_GMEM_BASE_V2 to fix value returned to userspace**\n\nConnor Abbott v2(2패치)가 MSM_PARAM_GMEM_BASE_V2(0x18)를 추가해 실제 gmem_base를 노출하고, 구 MSM_PARAM_GMEM_BASE는 Mesa 하위호환을 위해 A6xx gen3~A7xx에서 잘못된 0 반환 등을 유지합니다. mesh shading 등 일반 GMEM aperture 접근에서 커널·유저스페이스 값 불일치가 드러났습니다.\n\n영향: Adreno/Freedreno 스택은 GMEM aperture 오프셋에 의존하며, 잘못된 ioctl 파라미터는 mesh shading 이후 VRAM/GMEM 매핑 버그로 이어져 drm/msm·Mesa 코디네이션된 uAPI 마이그레이션이 필요합니다. Sashiko는 A702에서 legacy UAPI 회귀 가능성을 제기했고, Rob Clark는 장기적 ABI 명확화를 위해 SAMPLER_BASE/UCHE_BASE 등 이름 변경도 가능하다고 답했습니다.\n\n> This all fell apart with mesh shading, which uses GMEM with \"normal\" loads and stores and therefore still uses the GMEM aperture.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261216-b4-msm-gmem-base-a7xx-v2-0-2e079d2b7264@gmail.com/)\n\n**MSM uAPI 정의**\n\nuapi에 MSM_PARAM_GMEM_BASE_V2 0x18이 추가됩니다.\n\n영향: userspace는 새 파라미터로 올바른 gmem_base를 읽을 수 있게 됩니다.\n\n> #define MSM_PARAM_GMEM_BASE_V2 0x18 /* RO */\n\n[원문 확인](https://lore.kernel.org/dri-devel/CACSVV03WotXsHoFieX2+D1r1D0G78ZZDL0o2kPgqDA7_QbAwsA@mail.gmail.com/)\n\n**Mesa 대응**\n\n커버에 Mesa half MR 링크가 있습니다.\n\n영향: 커널·Mesa를 함께 올려야 mesh shading GMEM 경로가 일치합니다.\n\n> The Mesa half is at [1].\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261216-b4-msm-gmem-base-a7xx-v2-0-2e079d2b7264@gmail.com/)\n\n**drm/ttm: Destroy the ttm_tt in ttm_bo_move_null() when its no longer needed**\n\nupstream e950f467가 6.12-stable 큐(517/747)에 올라왔습니다. ttm_bo_move_null()을 ttm_bo_util.c로 옮겨 export하고, 새 리소스가 ttm_tt를 쓰지 않을 때 남는 ttm_tt를 ttm_bo_tt_destroy()로 정리합니다.\n\n영향: Intel xe가 미채워진 BO를 VRAM으로 옮길 때 지연 placement용 ttm_tt가 dangling으로 남던 경로를 고쳐 TTM/VRAM 전환을 쓰는 GPU KMD 메모리 관리 회귀·리소스 누수 위험을 줄입니다. 6.12-stable 트리 최종 머지·릴리스 태그 시점은 이 메일만으로는 확인하지 못했습니다.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261216145319.838003620@linuxfoundation.org/)\n\n**include/drm/drm_print.h: Consolidate printk prefixes at runtime to save rodata**\n\nJim Cromie v3가 DRM 로그 호출부의 컴파일 타임 \"[drm] \"·\"*ERROR* \" 접두사 중복을 제거하고 __drm_dev_{info,notice,warn,err} 런타임 헬퍼·printk_index 경로로 옮겨 drivers/gpu/drm+accel에서 약 37KB .rodata 절감을 측정했습니다.\n\n영향: i915/xe/amdgpu 등 대형 DRM 모듈의 바이너리·캐시 footprint와 !CONFIG_PRINTK 빌드 동작에 영향을 주는 공통 로깅 인프라 변경이라 모든 GPU 드라이버 메인테이너가 리뷰해야 합니다. Sashiko는 !CONFIG_PRINTK에서 __drm_printk()가 do-while 문이라 expression context 호출과 불일치할 수 있다고 지적했으며 v3 반영 여부는 별도 답변을 확인하지 못했습니다.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261216-drm-err-shrink-v3-1-37a6c325f498@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/ttm: ttm_bo_move_null() ttm_tt destroy (6.12-stable 큐)",
+      "url": "https://lore.kernel.org/dri-devel/20261216145319.838003620@linuxfoundation.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm_print printk prefixes runtime consolidation v3",
+      "url": "https://lore.kernel.org/dri-devel/20261216-drm-err-shrink-v3-1-37a6c325f498@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm MSM_PARAM_GMEM_BASE_V2 v2 cover",
+      "url": "https://lore.kernel.org/dri-devel/20261216-b4-msm-gmem-base-a7xx-v2-0-2e079d2b7264@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "MSM_PARAM_GMEM_BASE_V2 uapi define",
+      "url": "https://lore.kernel.org/dri-devel/CACSVV03WotXsHoFieX2+D1r1D0G78ZZDL0o2kPgqDA7_QbAwsA@mail.gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-16T18:43:15.266Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
