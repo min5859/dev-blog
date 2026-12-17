@@ -1,0 +1,130 @@
+{
+  "id": "2026-12-18-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-18 intel-display 분리 — GPU·AI 렌즈",
+  "headline": "Intel 디스플레이가 독립 모듈로 분리되고, Panthor Gen5 DT·DRM GEM cleanup·HDMI helper API 정리가 dri-devel에서 동시에 진행됩니다.",
+  "date": "2026-12-18",
+  "summary": "Jani Nikula v4는 i915·xe 공유 display를 intel-display.ko로 옮기며 Kconfig·모듈 파라미터·트레이스 이름이 바뀝니다. Rob Clark v6는 GEM·PRIME에 cleanup helper를 넣고, Cristian 시리즈는 HDMI connector legacy 심볼을 걷어냅니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "DRM",
+    "GPU"
+  ],
+  "highlights": [
+    {
+      "title": "drm/intel-display 독립 모듈 v4",
+      "priority": "상",
+      "impactType": "project",
+      "affectedAudience": "drm/i915·drm/xe·intel-display 유지보수, 배포판 Kconfig, snd_hda_intel·IGT·fbdev 사용자",
+      "verifyLink": "https://lore.kernel.org/dri-devel/7bdadd57b7701922b02f897e3ab57047880cf093.1797528775.git.jani.nikula@intel.com/",
+      "if": "배포판 defconfig나 HDA·fbdev·debugfs에서 i915/xe display 설정에 의존한다면,",
+      "do": "intel-display 모듈 경계·DRM_INTEL_DISPLAY·모듈 파라미터·rmmod 동작 변경을 마이그레이션 체크리스트에 넣고 Sashiko가 지적한 standalone 링크·모듈 pinning·audio component 이슈를 v4 후속 리비전에서 추적하세요.",
+      "verify": "아래 Jani v4 스레드와 Sashiko 리뷰 원문을 열어 Kconfig select·내장 대비 모듈 강등·rmmod 시나리오 설명을 직접 확인하세요."
+    },
+    {
+      "title": "Panthor Mali Gen5 AM 가상화 DT 스키마 v3",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/panthor·Arm Mali DT·하이퍼바이저 파티셔닝 bring-up 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261217180533.GA343408-robh@kernel.org/",
+      "if": "Mali 5th-Gen AM GPU 파티션·리소스 그룹을 DT로 bring-up 중이라면,",
+      "do": "AM_SYSTEM·arbitration·arm,mali-gen5-am-assignments 세 스키마와 Zena CSS compatible 요구에 맞게 노드를 잡고, Rob Herring의 child-node·최소 DT 변경 제안과 대조해 v4 bindings 형태가 어떻게 정리되는지 확인하세요.",
+      "verify": "동일 스레드에서 privileged register·AM_ASSIGN 인용문과 phandle 대비 child-node 논의를 원문으로 읽어보세요."
+    },
+    {
+      "title": "drm_gem DEFINE_FREE(drm_gem_put) v6",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/core·GEM 사용 GPU KMD 개발자",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261217175957.31567-2-robin.clark@oss.qualcomm.com/",
+      "if": "GEM lookup 후 오류 경로에서 refcount 누수나 이중 put을 막으려면,",
+      "do": "drm_gem.h의 __free(drm_gem_put) 패턴을 참고해 이후 v6 시리즈가 다루는 gem·prime·client 경로 정리 방향과 맞춰 코드를 검토하세요.",
+      "verify": "Rob Clark 1/7 패치 메일의 매크로 예시와 Daniel Almeida Reviewed-by를 원문에서 확인하세요."
+    },
+    {
+      "title": "drm_gem_prime_fd_to_handle cleanup v6 7/7",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/prime·dma-buf 연동 GPU 드라이버·media stack",
+      "verifyLink": "https://lore.kernel.org/dri-devel/sashiko-outbox-275874@kernel.org/",
+      "if": "PRIME import hot path나 mutex·refcount 정리 스타일을 리뷰한다면,",
+      "do": "scoped_guard()와 __free(drm_gem_put) 전환을 따르되 Sashiko가 권고한 __free(...)=NULL 회피·단일문 초기화 제안이 v7에 반영됐는지 머지 전에 확인하세요.",
+      "verify": "Sashiko 리뷰 스레드의 cleanup.h 권고 인용과 커밋 메시지 설명을 링크에서 대조하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/intel-display: introduce new kernel module for Intel display**\n\nJani Nikula v4가 i915/xe에 중복 빌드되던 display 코드를 INTEL_DISPLAY 네임스페이스를 export하는 독립 intel-display.ko 모듈로 분리하고, DRM_INTEL_DISPLAY 등 Kconfig·모듈 파라미터·트레이스 이름을 intel-display.*로 옮긴다.\n\n영향: i915·xe 공통 디스플레이 스택의 모듈 경계·Kconfig·모듈 파라미터·rmmod 동작이 바뀌어 Intel GPU 메인테이너와 배포판 defconfig·HDA·fbdev·debugfs 사용자가 마이그레이션 리스크를 반드시 검토해야 한다.\n\n> Convert the display support into a dedicated kernel module. The i915 and xe drivers call into display using functions exported in the INTEL_DISPLAY namespace.\n\n[원문 확인](https://lore.kernel.org/dri-devel/7bdadd57b7701922b02f897e3ab57047880cf093.1797528775.git.jani.nikula@intel.com/)\n\n**dt-bindings: gpu: panthor: Add v15 virtualization driver schemas**\n\nKarunika Choo v3가 Mali 5th-Gen AM GPU의 AM_SYSTEM·arbitration·arm,mali-gen5-am-assignments DT 스키마 세 파일(548행+)을 추가해 파티션·리소스 그룹 정적 할당과 Zena CSS compatible 요구를 문서화한다.\n\n영향: Panthor/Mali Gen5 AM 가상화 bring-up은 DT에서 system·arbitration·GPU 노드 관계를 새 스키마로 맞춰야 하며, DT 메인테이너의 구조 단순화 요구가 바인딩 형태에 영향을 줄 수 있다.\n\n> Mali 5th-Gen AM GPUs expose privileged register blocks outside the job submission window. Add a system binding for AM_SYSTEM and for AM_ASSIGN\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261217180533.GA343408-robh@kernel.org/)\n\n> Overall, this binding looks overly complicated. It looks like if you want different partitioning, then you have completely re-arrange the DT nodes.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261217180533.GA343408-robh@kernel.org/)\n\n**drm/gem: Add some cleanup**\n\nRob Clark v6 1/7이 include/drm/drm_gem.h에 DEFINE_FREE(drm_gem_put)를 추가해 GEM 객체를 __free(drm_gem_put)로 선언하면 스코프 종료 시 drm_gem_object_put()이 자동 호출되게 한다.\n\n영향: 이후 drm_gem·drm_prime·drm_client 정리 시리즈의 공통 패턴이며, GEM/PRIME 오류 경로에서 refcount 누수·이중 put을 줄이는 코어 헤더 API 확장이다.\n\n> struct drm_gem_object *obj __free(drm_gem_put) = drm_gem_object_lookup(file, handle); And get automagic drm_gem_object_put()s\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261217175957.31567-2-robin.clark@oss.qualcomm.com/)\n\n**drm/prime: drm_gem_prime_fd_to_handle() cleanup**\n\n동일 v6 시리즈 7/7이 drm_gem_prime_fd_to_handle()을 scoped_guard()와 __free(drm_gem_put)로 재작성해 mutex 해제와 GEM refcount 관리를 단순화한다.\n\n영향: PRIME dma-buf import 경로는 모든 DRM 드라이버가 공유하는 hot path라, cleanup helper 패턴과 Sashiko가 지적한 __free=NULL 초기화 스타일은 머지 전 리뷰 포인트다.\n\n> This commit reworks drm_gem_prime_fd_to_handle() to use scoped_guard() and __free() cleanup helpers for mutex unlocking and reference counting.\n\n[원문 확인](https://lore.kernel.org/dri-devel/sashiko-outbox-275874@kernel.org/)\n\n> include/linux/cleanup.h recommends avoiding the \"__free(...) = NULL\" pattern to prevent cleanup ordering bugs.\n\n[원문 확인](https://lore.kernel.org/dri-devel/sashiko-outbox-275874@kernel.org/)\n\n**drm/display: hdmi-state-helper: Drop drm_atomic_helper_connector_hdmi_force()**\n\nCristian Ciocaltea v3 03/24가 모든 호출자가 .force_ctx()로 옮겨진 뒤 사용처가 없는 drm_atomic_helper_connector_hdmi_force()와 EXPORT를 제거한다.\n\n영향: HDMI connector helper API에서 legacy .force() 래퍼가 삭제되므로, 아직 구 심볼에 의존하는 out-of-tree·미변환 드라이버는 빌드가 깨진다.\n\n> With all callers converted to the .force_ctx() connector helper, this function has no users left. Remove it.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261217-drm-conn-hdmi-cleanup-v3-3-3e838d2231b2@collabora.com/)\n\n**drm/connector: Remove drmm_connector_hdmi_ini2()**\n\nCristian 시리즈 v11 68/74(스레드 인용)은 transitional drmm_connector_hdmi_ini2()와 EXPORT·kernel-doc을 제거하고, drm-misc-next에서는 해당 심볼이 테스트에만 남아 있어 테스트 변환이 선행되어야 한다고 설명한다.\n\n영향: drmm_connector_hdmi_init() API 정리의 마지막 단계로, HDMI connector devm 헬퍼를 쓰는 플랫폼 드라이버·KUnit이 구 ini2 시그니처를 제거해야 한다. 실제 v11 68/74 diff와 drm-misc-next 머지 시점은 별도 패치 메일에서 확인이 필요하다.\n\n> Remove the transitional drmm_connector_hdmi_ini2() function, its declaration, its EXPORT_SYMBOL() and its kernel-doc.\n\n[원문 확인](https://lore.kernel.org/dri-devel/DNN7GWGWVQ9U.2RVJH0YD8D4TH@bootlin.com/)\n\n> As of current drm-misc-next it is used only by tests, so I guess the test need to be converted to the new _init() API first.\n\n[원문 확인](https://lore.kernel.org/dri-devel/DNN7GWGWVQ9U.2RVJH0YD8D4TH@bootlin.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**Intel display 분리 — Sashiko 리뷰 보완 이슈**\n\nSashiko 리뷰는 standalone 빌드 링크 실패, default m로 내장 i915/xe가 모듈로 강등되는 점, audio component·fbdev가 부모 드라이버를 pin하지 않는 rmmod/uaf 시나리오를 지적한다. v4에서 Kconfig select·module pinning·debugfs_create_file_unsafe() 등이 어느 정도 반영될지는 후속 리비전을 확인해야 한다.\n\n영향: intel-display 모듈화 검증 시 빌드·런타임 언로드 경로를 함께 보라는 신호다.\n\n> Building DRM_INTEL_DISPLAY standalone without i915 or xe fails to link against unselected symbols like i2c_bit_algo in gmbus_xfer().\n\n[원문 확인](https://lore.kernel.org/dri-devel/sashiko-outbox-275839@kernel.org/)\n\n**drm GEM cleanup v6 시리즈 개요**\n\ncover v6는 GEM·dma-buf·client·prime 경로 전반의 cleanup helper 전환 7패치 시리즈임을 밝힌다.\n\n영향: 1/7·7/7 외 나머지 패치도 같은 방향으로 core DRM을 정리한다는 맥락이다.\n\n> I've converted some parts of core GEM related bits to use the cleanup helpers.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261217175957.31567-1-robin.clark@oss.qualcomm.com/)\n\n**HDMI force() 제거 리뷰**\n\nLuca Ceresoli가 동일 스레드에 Reviewed-by를 추가했다.\n\n> Reviewed-by: Luca Ceresoli <luca.ceresoli@bootlin.com>\n\n[원문 확인](https://lore.kernel.org/dri-devel/179753056169.816964.6630171838785723009.b4-review@b4/)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/intel-display: introduce new kernel module for Intel display (Jani Nikula v4)",
+      "url": "https://lore.kernel.org/dri-devel/7bdadd57b7701922b02f897e3ab57047880cf093.1797528775.git.jani.nikula@intel.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Re: drm/intel-display module — Sashiko review",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-275839@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "dt-bindings: gpu: panthor: Add v15 virtualization driver schemas",
+      "url": "https://lore.kernel.org/dri-devel/20261217180533.GA343408-robh@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/gem: Add some cleanup (Rob Clark v6 1/7)",
+      "url": "https://lore.kernel.org/dri-devel/20261217175957.31567-2-robin.clark@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/gem cleanup series cover v6",
+      "url": "https://lore.kernel.org/dri-devel/20261217175957.31567-1-robin.clark@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/prime: drm_gem_prime_fd_to_handle() cleanup — Sashiko review",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-275874@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/display: hdmi-state-helper: Drop drm_atomic_helper_connector_hdmi_force()",
+      "url": "https://lore.kernel.org/dri-devel/20261217-drm-conn-hdmi-cleanup-v3-3-3e838d2231b2@collabora.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Reviewed-by on HDMI force() removal",
+      "url": "https://lore.kernel.org/dri-devel/179753056169.816964.6630171838785723009.b4-review@b4/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/connector: Remove drmm_connector_hdmi_ini2() discussion",
+      "url": "https://lore.kernel.org/dri-devel/DNN7GWGWVQ9U.2RVJH0YD8D4TH@bootlin.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-17T18:30:39.261Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

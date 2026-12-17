@@ -1,0 +1,148 @@
+{
+  "id": "2026-12-18-linux-daily-briefing",
+  "topic": "linux",
+  "title": "2026-12-18 fq 행·BFQ 결함 — 리눅스 개발",
+  "headline": "리눅스 통합 트리가 갱신된 가운데, 네트워크 스케줄러와 블록 스케줄러에서 치명적 행·메모리 오류 수정안이 메일링 리스트에 올라왔습니다.",
+  "date": "2026-12-18",
+  "summary": "linux-next next-20261217이 다음 머지 윈도우 전 통합 기준선으로 게시되었습니다. sch_fq 밴드 크레딧 부호 오버플로와 BFQ blkio 통계 경로의 use-after-free 수정 논의가 병행되고 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "sch_fq 밴드 크레딧 오버플로",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "네트워크 스택·tc/qdisc 개발자, 컨테이너·Kubernetes CNI 운영자, distro 네트워킹 QA",
+      "verifyLink": "https://lore.kernel.org/lkml/CAL4WiioqVj9H4EY=QLwPF-LoCmKJh8+w7FMF_gMsDioM3ZbYyA@mail.gmail.com/",
+      "if": "fq qdisc·사용자 네임스페이스 네트워킹을 운영하는 담당자",
+      "do": "극단 fq weight와 낮은 maxrate 조합을 피하고 패치 적용 전 재현 여부를 점검하세요",
+      "verify": "해당 lore 스레드에서 Eric Dumazet 재현·Reviewed-by를 확인하세요"
+    },
+    {
+      "title": "BFQ blkio 통계 UAF",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "BFQ/블록 레이어 개발자, 클러스터 파일시스템(GFS2 등) 운영자, stable 백포트 담당",
+      "verifyLink": "https://syzkaller.appspot.com/bug?extid=1aa50774379f0420d8f9",
+      "if": "BFQ·elevator 전환·blkio 통계 경로를 다루는 개발자",
+      "do": "syzbot 재현 조건을 참고해 해당 빌드 옵션에서 패치 v2를 검토하세요",
+      "verify": "syzkaller 버그 페이지와 lkml Fixes·Reported-by 라인을 확인하세요"
+    },
+    {
+      "title": "linux-next next-20261217",
+      "priority": "중",
+      "impactType": "release",
+      "affectedAudience": "linux-next 추적 개발자, 서브시스템 메인테이너, KernelCI·자체 통합 빌드 담당",
+      "verifyLink": "https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next/+refs",
+      "if": "linux-next 기준 통합 빌드·CI를 돌리는 담당자",
+      "do": "next-20261217 태그로 빌드하되 GitHub 트리 미갱신 가능성을 반영하세요",
+      "verify": "Mark Brown 공지와 googlesource refs의 태그를 확인하세요"
+    },
+    {
+      "title": "7.3.9 stable 백포트",
+      "priority": "중",
+      "impactType": "backport",
+      "affectedAudience": "stable 커널 배포 담당자, 보안 업데이트 추적자, 자체 빌드 7.3.y 사용자",
+      "verifyLink": "https://lkml.iu.edu/2612.1/18168.html",
+      "if": "7.3.y stable 라인을 배포·빌드하는 담당자",
+      "do": "Greg Kroah-Hartman 공지대로 7.3.9로 업그레이드하세요",
+      "verify": "lkml 필수 업그레이드 문구와 ChangeLog-7.3.9를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**Linux next-20261217 linux-next**\n\n2026-12-17 Mark Brown가 linux-next 일일 트리를 게시했고, Linus 트리 대비 non-merge 커밋 20,989건·435개 트리(버그픽 대기 132)를 병합했다. googlesource refs에 next-20261217 태그가 있다.\n\n영향: 다음 머지 윈도우 전 통합 테스트 기준선으로, 서브시스템 개발자와 CI가 충돌·빌드 회귀를 조기에 잡는 데 쓰인다.\n\n> Non-merge commits (relative to Linus' tree): 20989\n\n----------------------------------------------------------------------------\n\nI have created today's linux-next tree at\n\n> Note that github downtime meant most if not all github trees were not\nupdated today.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/ayQMjGIEeOVZulZ8@sirena.org.uk/)\n\n[원문 확인](https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next/+refs)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**block, bfq: hold queue refs while updating insert stats**\n\nBFQ가 bfqd->lock 해제 후 blkio 통계를 갱신할 때 bfqq가 동시 완료·엘리베이터 해제로 해제될 수 있는 UAF 레이스를 막기 위해, CONFIG_BFQ_CGROUP_DEBUG 경로에서 bfqq·큐에 임시 참조를 잡는 v2 패치가 올라왔다.\n\n영향: syzkaller가 보고한 slab use-after-free는 GFS2 쓰기 경로 등 BFQ+elevator 전환 시나리오에서 재현 가능하며, 스토리지 스케줄러·cgroup blkio 통계 사용자에 직접 영향한다. 비-debug 빌드 영향 범위와 메인라인 머지 여부는 별도 확인이 필요합니다.\n\n> Fixes: 24bfd19bb789 (\"block, bfq: update blkio stats outside the scheduler lock\")\nReported-by: syzbot+1aa50774379f0420d8f9@syzkaller.appspotmail.com\n\n> BUG: KASAN: slab-use-after-free in bfqq_group+0x38/0xa0 block/bfq-cgroup.c:324\n\n> bfq_insert_request() then calls bfq_update_insert_stats(q, bfqq, idle_timer_disabled, cmd_flags) without holding bfqd->lock or any guaranteed reference to bfqq.\n\n[원문 확인](https://lore.kernel.org/lkml/20261217174955.580554-1-26031212468@stu.xidian.edu.cn/)\n\n[원문 확인](https://syzkaller.appspot.com/bug?extid=1aa50774379f0420d8f9)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**fs: shorten I/O that would extend past the maximum file offset**\n\nMatteo Croce v3 패치는 rw_verify_area()가 LLONG_MAX(또는 FOP_UNSIGNED_OFFSET 파일의 U64_MAX)를 넘는 pos+count I/O를 -EINVAL로 거부하는 대신 rw_clamp_count()로 count를 잘라 short read/write·EOF 동작을 맞추려 한다. Jan Kara·Jens Axboe는 실용 사례와 복잡도에 회의적이다.\n\n영향: VFS·splice·aio·io_uring 공통 경로의 거부 동작을 바꾸면 POSIX 기대와 사용자 공간 도구(dd·cat) 동작이 달라지지만, 메인테이너 합의 전까지는 논쟁 단계다. 머지·Acked-by 여부는 확인하지 않았습니다.\n\n> rw_verify_area() fails with -EINVAL any read or write where\npos + count would exceed LLONG_MAX, even when pos itself is valid.\n\n> Err, guys, is there a *real* usecase for this? It's hard to imagine some\napplication just for fun accesses a file close to 2^64 boundary\n\n> Agree, I feel the same way. If we could fold it in with existing checks\nit'd be a lot better too, if it needs to happen.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/07da5c7d-c883-4fc5-aa93-1c40842b3b2c@kernel.dk/T/)\n\n**net/sched: sch_fq: avoid signed overflow in band credit refill**\n\nsch_fq의 fq_dequeue()가 band credit refill에서 int 합산이 INT_MAX를 넘으면 음수로 래핑되어 밴드 기아·무한 루프가 난다는 버그에 대한 수정 패치가 net 리스트에 올라왔고, Eric Dumazet이 virtme-ng에서 hang을 재현·Reviewed-by를 달았다.\n\n영향: CAP_NET_ADMIN으로 fq weights를 극단값(예: 0x40000000)과 낮은 maxrate를 설정한 네임스페이스에서 softirq가 qdisc lock을 잡은 채 영구 스핀할 수 있어, 호스트·컨테이너 네트워킹 안정성에 치명적이다. 메인라인 머지 커밋은 이번 수집에서 확인하지 않았습니다.\n\n> setting all three weights to 0x40000000 with a low maxrate lets a\nCAP_NET_ADMIN user (including in a user and network namespace) leave\nband 0 with slightly less credit than bands 1 and 2\n\n> On an unpatched kernel the second packet is throttled and fq_dequeue()\nspins in softirq with the qdisc lock held and BH disabled; the VM is\nwedged\n\n> Reviewed-by: Eric Dumazet <edumazet@kernel.org>\n\n[원문 확인](https://lore.kernel.org/lkml/CAL4WiioqVj9H4EY=QLwPF-LoCmKJh8+w7FMF_gMsDioM3ZbYyA@mail.gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "어제 다룬 Linux 7.4-rc7·7.3.9 stable·5.10.276 LTS EOL 항목은 이번 dossier에서 추가 진척이 없습니다.\n\n범용 영향이 제한된 Xilinx axienet RX 길이 계산·DP83867 보드별 PHY probe 순서 패치는 이번 브리핑에서 제외했습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Linux 7.4-rc7 kernel.org announce",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kernel-announce/20261213222736.release-7.4-rc7@kdist.linux.kernel.org/raw",
+      "note": "changelog"
+    },
+    {
+      "title": "LWN: 7.4-rc7 prepatch",
+      "url": "https://lwn.net/Articles/1113256/",
+      "note": "article"
+    },
+    {
+      "title": "Linux 7.3.9 kdist announce",
+      "url": "https://lore-kernel.gnuweeb.org/linux-kernel-announce/20261214152517.release-7.3.9@kdist.linux.kernel.org/T/",
+      "note": "changelog"
+    },
+    {
+      "title": "Greg K-H: 7.3.9 release",
+      "url": "https://lkml.iu.edu/2612.1/18168.html",
+      "note": "thread"
+    },
+    {
+      "title": "ChangeLog-7.3.9",
+      "url": "https://www.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.9",
+      "note": "changelog"
+    },
+    {
+      "title": "Mark Brown: linux-next 2026-12-17",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/ayQMjGIEeOVZulZ8@sirena.org.uk/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-next refs (next-20261217)",
+      "url": "https://kernel.googlesource.com/pub/scm/linux/kernel/git/next/linux-next/+refs",
+      "note": "changelog"
+    },
+    {
+      "title": "Greg K-H: 5.10.276 final 5.10.y",
+      "url": "https://lkml.iu.edu/hypermail/linux/kernel/2612.0/00234.html",
+      "note": "thread"
+    },
+    {
+      "title": "LWN: 5.10.276 and 5.15.227 EOL",
+      "url": "https://lwn.net/Articles/1110634/",
+      "note": "article"
+    },
+    {
+      "title": "BFQ queue refs v2 patch",
+      "url": "https://lore.kernel.org/lkml/20261217174955.580554-1-26031212468@stu.xidian.edu.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "syzkaller: BFQ slab UAF",
+      "url": "https://syzkaller.appspot.com/bug?extid=1aa50774379f0420d8f9",
+      "note": "article"
+    },
+    {
+      "title": "VFS max offset I/O clamp v3",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/07da5c7d-c883-4fc5-aa93-1c40842b3b2c@kernel.dk/T/",
+      "note": "thread"
+    },
+    {
+      "title": "sch_fq band credit overflow fix",
+      "url": "https://lore.kernel.org/lkml/CAL4WiioqVj9H4EY=QLwPF-LoCmKJh8+w7FMF_gMsDioM3ZbYyA@mail.gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-17T18:02:32.034Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-newsletter-from-dossier-ko.md"
+  }
+}
