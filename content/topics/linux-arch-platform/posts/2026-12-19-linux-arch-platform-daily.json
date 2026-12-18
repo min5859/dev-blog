@@ -1,0 +1,108 @@
+{
+  "id": "2026-12-19-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-19 CoCo·RISC-V KVM — Arch·Platform",
+  "headline": "CoCo 공유 메모리 제로링 논의와 RISC-V KVM G-stage 회귀 수정, EyeQ5 PREEMPT_RT GPIO·K3 FlexCAN DTS가 동시에 올라왔습니다.",
+  "date": "2026-12-19",
+  "summary": "Catalin Marinas가 CoCo 할당자 시리즈를 분할·pKVM/s390 클리어 이슈와 맞춰 재작업하는 방향에 동의했습니다. Jinyu Tang은 RISC-V KVM huge-page·dirty logging 경로의 G-stage 테이블 누수와 반복 fault를 한 커밋으로 고칩니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "CoCo private→shared 후 stale 데이터 노출",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "pKVM·ARM KVM·CoCo 공유 DMA를 다루는 플랫폼·가상화 메모리 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/ayVjmAWKF-Bcgvnz@arm.com/",
+      "if": "pKVM·s390·ARM CoCo 공유 DMA 경로를 유지보수한다면",
+      "do": "공유 매핑이 __GFP_ZERO를 보장하지 않는다는 스레드 인용과 시리즈 분할 계획을 원문에서 확인하세요",
+      "verify": "Fuad Tabba pKVM/s390 별도 클리어 패치 머지 상태와 v12 재제출 일정은 확인 필요합니다"
+    },
+    {
+      "title": "RISC-V KVM G-stage huge leaf 회귀",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V KVM G-stage/MMU·가상화 호스트 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261218155507.1136314-1-tjytimi@163.com/",
+      "if": "THP·dirty logging·대형 stage2 매핑을 쓰는 RISC-V KVM 호스트를 운영한다면",
+      "do": "gstage.c·mmu.c 수정과 Fixes·stable Cc 태그를 원문 스레드에서 검토하세요",
+      "verify": "KVM maintainer ACK와 7.5 머지 창 반영 여부는 확인 필요합니다"
+    },
+    {
+      "title": "nomadik GPIO PREEMPT_RT (EyeQ5)",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "nomadik GPIO·EyeQ5/Mobileye ARM 플랫폼·PREEMPT_RT irqchip 드라이버 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/",
+      "if": "EyeQ5 PREEMPT_RT에서 nomadik irq_chip 경로를 검증한다면",
+      "do": "raw_spinlock 전환과 EyeQ5에서 slpm_lock 미사용 범위를 커버 레터와 대조하세요",
+      "verify": "linux-rt-devel·gpio maintainer ACK 여부는 확인 필요합니다"
+    },
+    {
+      "title": "SpacemiT K3 FlexCAN DTS",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "SpacemiT K3·RISC-V 보드 DTS 및 FlexCAN 드라이버 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261219-k3-flexcan-v1-0-420f5025a676@gmail.com/",
+      "if": "K3 보드에 SocketCAN을 통합할 계획이라면",
+      "do": "binding은 CAN 트리·DTS는 SpacemiT for-next 분리 제출 요청과 K1·flexcan-spacemit 선행 의존성을 원문에서 추적하세요",
+      "verify": "포트별 INT1 인터럽트 문서화와 선행 머지 순서는 확인 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**x86/mm: Clear memory after successful decryption transitions**\n\nCatalin Marinas가 Aneesh Kumar CoCo 공유 메모리 할당자 시리즈 논의에 답하며, private→shared 변환 뒤 공유 매핑이 __GFP_ZERO를 보장하지 않는다는 점을 확인하고 시리즈를 공유 할당자/ITS·dma-buf와 DMA·SWIOTLB 두 파트로 나누는 재작업 방향에 동의했습니다.\n\n영향: pKVM·s390은 공유 시 내용이 보존되어 DMA direct가 __GFP_ZERO를 마스킹한 채 호스트에 stale 데이터를 노출할 수 있어, ARM 가상화·플랫폼 메모리 공유 경로는 Fuad Tabba pKVM·s390 별도 클리어 패치와 맞물려 검토해야 합니다.\n\n> Current callers can't rely on __GFP_ZERO for this anyway. DMA direct masks the flag before sharing, so we already expose stale data to the host on pKVM and s390.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/ayVjmAWKF-Bcgvnz@arm.com/)\n\n**KVM: riscv: Preserve lower-level G-stage tables on huge-page mappings**\n\nJinyu Tang이 huge leaf 설치 시 하위 G-stage 페이지 테이블을 덮어 누수시키는 문제와 THP/dirty-logging 경로의 GPA 정렬로 잘못된 4K PTE가 write-protected로 남아 vCPU가 반복 fault하는 버그를 gstage.c·mmu.c 한 커밋으로 고칩니다.\n\n영향: RISC-V KVM 호스트는 THP·dirty logging·대형 매핑을 쓸 때 G-stage 테이블 손상·무한 fault로 게스트가 멈출 수 있어 stable 백포트(Cc: stable) 대상 회귀 수정입니다.\n\n> kvm_riscv_gstage_set_pte() can replace the non-leaf entry with a leaf PTE, disconnecting and leaking the lower-level page tables.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261218155507.1136314-1-tjytimi@163.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**gpio: nomadik: support running on PREEMPT_RT kernels**\n\nThéo Lebrun이 nomadik GPIO irq_chip 경로에서 nmk_chip->lock을 raw_spinlock으로 바꾸고 EyeQ5에서는 nmk_gpio_slpm_lock을 잡지 않도록 하는 2패치 시리즈를 linux-arm-kernel에 올렸습니다.\n\n영향: PREEMPT_RT에서 no-irq 컨텍스트의 일반 spinlock이 슬립 가능해져 lockdep·실행 위반이 날 수 있으며, Mobileye EyeQ5 PREEMPT_RT 검증에 필요하지만 Nomadik/U8500 전체는 slpm_lock의 clk_enable() 때문에 아직 범위 밖입니다.\n\n> irq_chip callbacks are ran in no-irq context but the spinlocks used are made sleeping when enabling PREEMPT_RT.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/)\n\n**drm/imagination: Remove get_fw_obj_gpu_addr()**\n\nMatt Coster/Alexandru Dadu v8 시리즈 1/6에서 drm/imagination의 get_fw_obj_gpu_addr() 래퍼를 제거하고 동일한 pvr_fw_obj_get_gpu_addr()만 쓰도록 정리합니다.\n\n영향: RISC-V Imagination GPU(drm/imagination) 펌웨어 segment 로딩 공통화 시리즈의 작은 중복 제거로, 후속 패치 리뷰·유지보수 시 단일 GPU 주소 조회 API를 기준으로 따라가면 됩니다.\n\n> This is just a duplicate of pvr_fw_obj_get_gpu_addr(); use that instead.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261218-b4-commonize-fw-segment-loading-v8-1-bbb8791b2dfb@imgtec.com/)\n\n**Add CAN support for SpacemiT K3**\n\nSören Brinkmann이 SpacemiT K3 AP 도메인 FlexCAN 5개에 대한 device tree binding·DTS를 제출했고 K1 시리즈·Marc flexcan-spacemit 브랜치에 의존하며 K3 보드에서 내부 루프백으로 Classical/CAN-FD 프레임 테스트를 보고했습니다.\n\n영향: K3 RISC-V 플랫폼에 SocketCAN 경로를 열지만 binding은 CAN 트리·DTS는 SpacemiT for-next로 분리 제출이 필요해 플랫폼 통합 일정은 트리 간 의존성에 묶입니다.\n\n> Please take the binding through the CAN tree and the DTS through the SpacemiT tree once the binding dependency is in place.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261219-k3-flexcan-v1-0-420f5025a676@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "x86/mm · CoCo shared memory allocator thread",
+      "url": "https://lore.kernel.org/linux-arm-kernel/ayVjmAWKF-Bcgvnz@arm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "gpio: nomadik PREEMPT_RT v1",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/imagination Remove get_fw_obj_gpu_addr v8 1/6",
+      "url": "https://lore.kernel.org/linux-riscv/20261218-b4-commonize-fw-segment-loading-v8-1-bbb8791b2dfb@imgtec.com/",
+      "note": "thread"
+    },
+    {
+      "title": "KVM riscv G-stage huge-page fix",
+      "url": "https://lore.kernel.org/linux-riscv/20261218155507.1136314-1-tjytimi@163.com/",
+      "note": "thread"
+    },
+    {
+      "title": "SpacemiT K3 FlexCAN v1",
+      "url": "https://lore.kernel.org/linux-riscv/20261219-k3-flexcan-v1-0-420f5025a676@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-18T18:42:35.418Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

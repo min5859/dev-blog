@@ -1,0 +1,140 @@
+{
+  "id": "2026-12-19-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-19 gpio·dpaa2 RT정합 — PREEMPT_RT",
+  "headline": "Nomadik GPIO raw spinlock·dpaa2 PTP·fotg210 재귀 lock 등 PREEMPT_RT 정합 패치가 동시에 올라왔습니다.",
+  "date": "2026-12-19",
+  "summary": "EyeQ5 PREEMPT_RT용 nomadik GPIO irq 경로 정렬과 dpaa2 one-step PTP Tx의 slockdep 기반 lock 수정이 핵심입니다. USB fotg210 재귀 lock 해소와 veth/tun DQL 배치·stmmac XDP multi-buff도 RT·고처리량 네트워킹 맥락에서 함께 볼 만합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "gpio: nomadik PREEMPT_RT irq_chip lock 정렬",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "gpio-nomadik·Mobileye EyeQ5 PREEMPT_RT 플랫폼·irqchip 드라이버 유지보수자",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/",
+      "if": "EyeQ5 또는 nomadik GPIO irq 경로에서 PREEMPT_RT lockdep/실행 위반을 추적 중이라면",
+      "do": "raw_spinlock 전환·sleep lock 회피 2패치 시리즈 원문과 mips-next RT 합류 시점을 확인하세요",
+      "verify": "커버 레터 인용문과 EyeQ5 PREEMPT_RT 테스트 회신을 lore 스레드에서 대조하세요"
+    },
+    {
+      "title": "dpaa2-eth one-step PTP Sync Tx lock/BH 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "dpaa2-eth·PTP one-step timestamp·PREEMPT_RT netdev 통합 담당",
+      "verifyLink": "https://lists.openwall.net/netdev/2026/12/18/651",
+      "if": "dpaa2에서 PTP Sync Tx와 PREEMPT_RT rtmutex·workqueue 경로를 함께 운용한다면",
+      "do": "누수·cross-task mutex·BH 불일치 3패치와 slockdep 재현 방법을 netdev 스레드에서 검토하세요",
+      "verify": "All three were found with slockdep 문구와 패치별 커버 레터를 원문 링크로 확인하세요"
+    },
+    {
+      "title": "fotg210-udc CLEAR_FEATURE 재귀 lock 제거",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "fotg210-udc·USB gadget PREEMPT_RT 사용 플랫폼",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261218164816.3544490-1-sashal@kernel.org/raw",
+      "if": "USB gadget IRQ에서 ENDPOINT_HALT clear 시 lockdep 재귀 또는 RT/SMP 데드락 신호가 있다면",
+      "do": "__fotg210_set_halt_and_wedge() 분리 패치와 linux-usb 합류·stable 백포트 일정을 추적하세요",
+      "verify": "커밋 메시지의 recursive locking·deadlock 설명과 수정 diff를 raw 스레드에서 확인하세요"
+    },
+    {
+      "title": "net: dql 소프트웨어 NIC completion coalescing",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "BQL/DQL·veth/tun·소프트웨어 NIC 성능 튜닝 담당",
+      "verifyLink": "https://lists.openwall.net/netdev/2026/12/14/452",
+      "if": "컨테이너·BPF 환경에서 veth/tun BQL 한도가 패킷당 완료로 낮아진 회귀를 의심한다면",
+      "do": "dql_completed_batched() v10과 Medium/Low AI 리뷰 이슈에 대한 작성자 respin 여부를 netdev·bpf 스레드에서 확인하세요",
+      "verify": "reporting every packet drives the limit down to two packets 인용과 Sashiko 리뷰 항목을 링크로 대조하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**dpaa2-eth: fix the one-step PTP Sync Tx path**\n\nSasha Levin이 one-step PTP Sync Tx(c55211892f46)의 누수·잘못된 mutex·BH 불일치를 slockdep로 찾아 3패치로 고칩니다.\n\n영향: 누수된 lock은 dpaa2_ptp_wq를 영구 블록하고, cross-task mutex 해제는 PREEMPT_RT rtmutex 소유권 위반으로 이어질 수 있습니다.\n\n> All three were found with slockdep, a static lock-order checker.\n\n[원문 확인](https://lists.openwall.net/netdev/2026/12/18/651)\n\n**dpaa2-eth: mutex·semaphore (패치 2)**\n\nworker에서 잡고 Tx 확인에서 푸는 mutex가 PREEMPT_RT에서 소유하지 않은 태스크가 rtmutex를 푸는 문제를 semaphore로 해결합니다.\n\n영향: PTP Sync와 RT 네트워킹 스택을 함께 다루는 팀에 직접적인 안정성 이슈입니다.\n\n> on PREEMPT_RT the rtmutex is released by a task that doesn't own it.\n\n[원문 확인](https://lists.openwall.net/netdev/2026/12/18/653)\n\n**dpaa2-eth: local_bh around __dpaa2_eth_tx (패치 3)**\n\nndo_start_xmit과 달리 BH가 켜진 workqueue worker에서 __dpaa2_eth_tx() 호출 시 softirq 간섭·데드락 위험을 local_bh_disable/enable으로 막습니다.\n\n영향: lock 취득 후 BH를 끄는 순서가 RT 네트워킹 경로 안정성에 중요합니다.\n\n> Disable BH around the call, after the lock is taken.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20261218164739.3543969-4-sashal@kernel.org/)\n\n실제 DPAA2 하드웨어·selftests 검증 계획과 netdev vs linux-rt-devel 제출·stable 백포트 여부는 확인이 필요합니다.\n\n**usb: fotg210-udc: fix recursive locking on CLEAR_FEATURE(ENDPOINT_HALT)**\n\nfotg210_irq()가 lock을 잡은 채 CLEAR_FEATURE 처리 중 fotg210_set_halt_and_wedge()를 재호출하던 경로를 __fotg210_set_halt_and_wedge()로 분리해 clear_feature에서 lock 없이 호출하도록 수정합니다.\n\n영향: USB gadget IRQ 핸들러에서의 재귀 lock은 SMP 및 PREEMPT_RT에서 인터럽트 경로 데드락으로 이어질 수 있습니다.\n\n> Lockdep reports recursive locking, and SMP or PREEMPT_RT kernels deadlock in the interrupt handler.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261218164816.3544490-1-sashal@kernel.org/raw)\n\nlinux-usb 트리 합류·stable 백포트 일정과 실제 fotg210 하드웨어 CLEAR_FEATURE 재현 테스트 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**gpio: nomadik: support running on PREEMPT_RT kernels**\n\nThéo Lebrun이 nomadik GPIO irq_chip 경로에서 nmk_chip->lock을 raw_spinlock으로 바꾸고, EyeQ5에서는 sleep mode가 없을 때 nmk_gpio_slpm_lock을 잡지 않도록 분리하는 2패치 시리즈를 linux-rt-devel에 올렸습니다.\n\n영향: PREEMPT_RT에서 no-irq 컨텍스트의 일반 spinlock이 슬립 가능해져 gpio-irq 드라이버가 lockdep/실행 위반을 일으킬 수 있으며, Mobileye EyeQ5에서 PREEMPT_RT를 쓰려면 이 정렬이 선행 조건입니다.\n\n> irq_chip callbacks are ran in no-irq context but the spinlocks used are made sleeping when enabling PREEMPT_RT.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/)\n\nEyeQ5 PREEMPT_RT 커널에서 테스트했으며, Nomadik/U8500 전체 PREEMPT_RT는 nmk_gpio_slpm_lock 재설계가 필요해 이번 시리즈 범위 밖이라고 명시됩니다.\n\n> Tested on EyeQ5 with a PREEMPT_RT kernel.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/raw)\n\nmips-next PREEMPT_RT 시리즈와의 합류 시점·U8500 nmk_gpio_slpm_lock 장기 rework·gpio/RT maintainer 리뷰 반응은 확인이 필요합니다.\n\n**net: dql: add completion coalescing for software interfaces**\n\nSimon Schippers 시리즈(v10)가 veth/tun처럼 패킷 단위 완료하는 소프트웨어 큐에 dql_completed_batched()를 추가해 coal_usecs 창 안에서 완료를 묶어 dql_completed()로 넘깁니다.\n\n영향: BPF·컨테이너 환경에서 veth/tun BQL 한도가 패킷당 완료로 2패킷 근처로 떨어지는 회귀를 완화할 수 있으나, coalescing 설계·리뷰 이슈는 RT/고처리량 가상 NIC 벤치에 영향을 줄 수 있습니다(중간 신뢰도).\n\n> reporting every packet drives the limit down to two packets.\n\n[원문 확인](https://lists.openwall.net/netdev/2026/12/14/452)\n\nSashiko AI 리뷰는 __dql_completed_batched() hold 경로 cacheline bounce(Medium)와 last_reap sysfs 레이스(Low)를 기록했습니다.\n\n> [Medium] net: dql: __dql_completed_batched() hold path bounces stall_thrs cacheline\n\n[원문 확인](https://lore.kernel.org/bpf/179761815264.3147.4673715442335717704@kernel.org/)\n\n작성자의 Medium 이슈 답변·respin 여부와 net-next v10 이후 BQL sysfs ABI 문서화 반영은 확인이 필요합니다.\n\n**net: stmmac: introduce XDP rx multi-buff support**\n\nLorenzo Bianconi v16(2026-12-18)이 stmmac_rx()를 여러 RX descriptor를 xdp_buff에 모아 BPF_F_XDP_HAS_FRAGS 프로그램에 전체 프레임을 넘기도록 재작업했습니다.\n\n영향: 다중 버퍼 XDP RX는 stmmac 기반 SoC에서 jumbo/분할 프레임에 XDP를 쓰려는 eBPF 관측·처리 경로의 기반이며, MTU/FCS/truesize 변화는 RT·고PPS 워크로드 메모리 계획에 영향을 줍니다.\n\n> Rework stmmac_rx() to accumulate all the descriptors that make up a frame in an xdp_buff\n\n[원문 확인](https://lists.openwall.net/netdev/2026/12/18/359)\n\n시리즈는 Qualcomm rb3-gen2 보드에서 테스트했다고 회신되었습니다.\n\n> I series has been tested on a Qualcomm rb3-gen2 board.\n\n[원문 확인](https://lore.kernel.org/bpf/ayVxiNbpJi5Exqsj@lore-desk/)\n\nXDP jumbo/SPH 확장은 아직 MTU 제한으로 NETDEV_XDP_ACT_RX_SG를 광고하지 않습니다.\n\n> NETDEV_XDP_ACT_RX_SG is not advertised yet\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261218-stmmac-rx-mb-v16-5-7b4c8bcc18c3@oss.qualcomm.com/T/)\n\nv16 리뷰의 truesize·소켓 버퍼 벤치와 jumbo MTU/XDP 제한 완화 로드맵은 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "gpio nomadik PREEMPT_RT v1 커버 (lore)",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "gpio nomadik PREEMPT_RT v1 raw",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261218-rt-gpio-nomadik-v1-0-20f2845369c3@bootlin.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "dpaa2-eth PTP Sync Tx fix (cover)",
+      "url": "https://lists.openwall.net/netdev/2026/12/18/651",
+      "note": "thread"
+    },
+    {
+      "title": "dpaa2-eth PTP mutex/semaphore patch 2",
+      "url": "https://lists.openwall.net/netdev/2026/12/18/653",
+      "note": "thread"
+    },
+    {
+      "title": "dpaa2-eth local_bh patch 3",
+      "url": "https://lore-kernel.gnuweeb.org/netdev/20261218164739.3543969-4-sashal@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "fotg210-udc recursive lock fix",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261218164816.3544490-1-sashal@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "net: dql completion coalescing v10",
+      "url": "https://lists.openwall.net/netdev/2026/12/14/452",
+      "note": "changelog"
+    },
+    {
+      "title": "net: dql Sashiko AI review",
+      "url": "https://lore.kernel.org/bpf/179761815264.3147.4673715442335717704@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac XDP rx multi-buff v16",
+      "url": "https://lists.openwall.net/netdev/2026/12/18/359",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac rb3-gen2 test reply",
+      "url": "https://lore.kernel.org/bpf/ayVxiNbpJi5Exqsj@lore-desk/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac NETDEV_XDP_ACT_RX_SG thread",
+      "url": "https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261218-stmmac-rx-mb-v16-5-7b4c8bcc18c3@oss.qualcomm.com/T/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-18T18:39:06.846Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
