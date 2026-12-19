@@ -1,0 +1,131 @@
+{
+  "id": "2026-12-20-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-20 MIPS PREEMPT_RT — PREEMPT_RT·perf",
+  "headline": "MIPS PREEMPT_RT 시리즈와 x86 lib/crypto FPU 청킹이 linux-rt-devel을 중심으로 이어지고, BPF 쪽은 XSK defer와 graph teardown 수정이 겹칩니다.",
+  "date": "2026-12-20",
+  "summary": "Bootlin의 MIPS PREEMPT_RT 21패치가 EyeQ5/EyeQ6H cyclictest에서 µs대 worst-case를 보고했고, Lukas Beckmann은 SHA-1·SM3 x86 가속 경로에 SHA-2와 맞춘 4KiB FPU 청킹을 제출했습니다. bpf-next/net-next에서는 multi-program XDP·명시적 UMEM 반환 로드맵 신호와 resilient lock graph root 회귀 수정이 함께 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "XDP"
+  ],
+  "highlights": [
+    {
+      "title": "MIPS: add PREEMPT_RT support",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "MIPS arch·PREEMPT_RT·Mobileye EyeQ 플랫폼·KVM-MIPS 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261218-rt-mips-preempt-rt-v1-0-860f28dc63e9@bootlin.com/",
+      "if": "MIPS 임베디드·ADAS EyeQ 계열에서 RT latency 예산을 맞춰야 하면",
+      "do": "raw spinlock·IRQ threading·KVM 포함 21패치 시리즈와 Kconfig enable 경로를 추적하고 플랫폼 미테스트 항목 영향은 확인이 필요한 상태로 두세요",
+      "verify": "EyeQ5/EyeQ6H cyclictest 수치와 스레드 전체를 원문에서 확인하세요"
+    },
+    {
+      "title": "Free BPF graph roots without taking the object lock",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "BPF runtime·verifier·kselftest·graph/kptr map 개발자",
+      "verifyLink": "https://lore.kernel.org/bpf/20261219160616.2099464-1-m202672221@hust.edu.cn/",
+      "if": "resilient lock만 있는 BPF 객체에서 graph/map 필드를 쓰면",
+      "do": "bpf-next v4 2패치의 root drain 순서와 selftest 변경을 리뷰 큐에 올려두세요",
+      "verify": "인용된 skip·drain 동작 설명과 패치 diff를 lore 스레드에서 확인하세요"
+    },
+    {
+      "title": "lib/crypto: x86/sha1: Limit FPU section length",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "PREEMPT_RT·x86 crypto 가속·lib/crypto 유지보수자",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-0-ce54b69423ab@mailbox.org/",
+      "if": "PREEMPT_RT에서 SHA-NI·AVX 경로 해시가 긴 입력으로 스케줄링 지연을 키우면",
+      "do": "2패치 시리즈의 4KiB 청크·청크 사이 선점과 linux-crypto 합류 경로 open question을 함께 보세요",
+      "verify": "SHA-2에 yielding이 추가된 것과 동일한 SHA-1 후속이라는 설명을 원문에서 확인하세요"
+    },
+    {
+      "title": "lib/crypto: x86/sm3: Limit FPU sections to 4 KiB",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "PREEMPT_RT·x86 lib/crypto SM3·crypto 서브시스템 리뷰어",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/",
+      "if": "SM3 AVX 경로에서 FPU 비선점 구간이 RT latency 목표를 넘을 수 있으면",
+      "do": "v1.1 단일 패치의 4KiB FPU 청킹과 SHA 시리즈와의 묶음 제출 여부를 추적하세요",
+      "verify": "벤치 인용의 throughput·FPU 구간 길이 수치를 raw 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**xsk: Return UMEM chunks explicitly**\n\nBjörn Töpel의 net-next v3 15패치는 XDP_UMEM_EXPLICIT_RETURN으로 디바이스가 UMEM chunk 단위로 버퍼를 배치하고 descriptor에 XDP_RX_CHUNK_RETURNED로 chunk를 돌려주는 명시적 반환 모델을 추가합니다. Jakub Kicinski는 7.5 merge window 직전이라 pw-bot defer로 다음 릴리스까지 보류했습니다.\n\n영향: AF_XDP/XSK 메모리 수명·chunk 레이아웃 변경은 고속 패킷 I/O 스택과 드라이버 UMEM 계약에 직접 영향을 주므로, 다음 커널 사이클 로드맵을 잡는 데 중요합니다.\n\n> It's a bit too close to the 7.5 PR to review and merge this right now. Let's revisit for the next release.\n\n[원문 확인](https://lore.kernel.org/bpf/20261219092404.75a02257@kernel.org/)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**Free BPF graph roots without taking the object lock**\n\nQuan Sun의 bpf-next v4 2패치는 resilient spinlock만 있는 BPF 객체에서 bpf_obj_free_fields()가 list/rbtree root 해제를 건너뛰어 leak와 dangling owner를 남기던 문제를, 프로그램 접근 종료 후 lock 없이 root를 drain 하도록 고칩니다. selftest로 resilient lock teardown을 검증합니다.\n\n영향: BPF graph/map 필드 teardown 버그는 커널 메모리 누수와 use-after-free에 가까운 장애로 이어질 수 있어 verifier·kptr·graph API 사용자에게 런타임 안정성 이슈입니다.\n\n> If the object has only a resilient lock, cleanup skips both roots. The containers leak their references, and nodes that survive teardown still point to their old owners.\n\n[원문 확인](https://lore.kernel.org/bpf/20261219160616.2099464-1-m202672221@hust.edu.cn/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**lib/crypto: x86/sha1: Limit FPU section length**\n\nLukas Beckmann이 x86 SHA-1 가속 경로(SHA-NI·AVX2·AVX·SSSE3)에서 FPU 크리티컬 섹션을 최대 4KiB 청크로 나누고 청크 사이에 선점을 허용하는 2패치 시리즈를 linux-rt-devel에 제출했습니다.\n\n영향: PREEMPT_RT에서 kernel_fpu_begin/end 구간은 선점이 꺼져 대용량 해시 입력이 스케줄링 지연을 키울 수 있으며, SHA-2에 이어 SHA-1까지 동일한 yielding 패턴을 맞추는 후속입니다.\n\n> It adds the yielding to SHA-1 as it has been added to SHA-2.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-0-ce54b69423ab@mailbox.org/)\n\n**MIPS: add PREEMPT_RT support**\n\nThéo Lebrun(Bootlin)이 21패치로 MIPS arch 전반(raw spinlock 전환, IRQ threading·atomic context·KVM 수정, PREEMPT_RT Kconfig)을 정리하고 Mobileye EyeQ5/EyeQ6H에서 cyclictest로 검증한 PREEMPT_RT 시리즈를 올렸습니다.\n\n영향: MIPS에 실사용 가능한 PREEMPT_RT 기반이 생기면 임베디드·ADAS(Mobileye) 같은 RT 워크로드가 vanilla arch 정리와 함께 upstream 논의를 시작할 수 있습니다.\n\n> Cyclictest worst latency numbers are good, going from 12ms to 115µs worst case on EyeQ5. EyeQ6H goes from 35ms to 190µs.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261218-rt-mips-preempt-rt-v1-0-860f28dc63e9@bootlin.com/)\n\n**lib/crypto: x86/sm3: Limit FPU sections to 4 KiB**\n\n동일 작성자가 x86 SM3 AVX 경로에 4KiB 단위 FPU 청크와 kernel_fpu_end 사이 선점을 도입하는 단일 패치(v1.1)를 linux-rt-devel에 제출했습니다.\n\n영향: SM3도 긴 입력에서 비선점 FPU 구간이 RT latency 예산(약 20µs 목표)을 넘을 수 있어, PREEMPT_RT 환경의 중국 표준 해시 사용처에서 스케줄링 안전성을 맞춥니다.\n\n> On x86 the SM3 functions run in a single FPU critical section regardless of the input size. Since FPU critical sections disable preemption, large inputs can lead to high scheduling latency.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/)\n\n**bpf, xdp: multi-program XDP attachment**\n\nNikolay Aleksandrov의 bpf-next v3 12패치 시리즈는 BPF_XDP_INGRESS link와 bpf_mprog API로 여러 BPF 프로그램이 한 NIC의 XDP 훅을 순서대로 공유하고 XDP_NEXT로 패킷을 넘기게 합니다. netdev co-maintainer Jakub Kicinski는 merge window에서 리뷰하겠다며 실익과 기존 XDP attachment 부채에 대한 회의를 표명했습니다(해당 인용은 dossier에서 검증 완료로 표시되지 않았습니다).\n\n영향: 다중 XDP 프로그램 체인은 TCX/netkit과 유사한 모델이지만 netdev 쪽 buy-in 없이는 병합·운영 모델이 불투명해, XDP/BPF datapath 설계를 추적하는 독자에게 병합 리스크 신호입니다.\n\n> This series lets several BPF programs share the XDP hook of a network device. Each program is attached with its own bpf_link through the new BPF_XDP_INGRESS attach type\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261217134102.1002987-1-razor@blackwall.org/raw)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "lib/crypto x86/sha1 FPU chunking v1",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-0-ce54b69423ab@mailbox.org/",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crypto x86/sha1 FPU chunking 패치 설명 raw",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-1-ce54b69423ab@mailbox.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "MIPS PREEMPT_RT v1",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261218-rt-mips-preempt-rt-v1-0-860f28dc63e9@bootlin.com/",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crypto x86/sm3 FPU chunking v1.1",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crypto x86/sm3 FPU chunking raw",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "bpf xdp multi-program attachment 시리즈",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261217134102.1002987-1-razor@blackwall.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "Jakub Kicinski multi-program XDP 리뷰 의견",
+      "url": "https://lore.kernel.org/bpf/20261219085722.5769a73d@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "xsk UMEM explicit return",
+      "url": "https://lore.kernel.org/bpf/20261219092404.75a02257@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "BPF graph roots teardown fix",
+      "url": "https://lore.kernel.org/bpf/20261219160616.2099464-1-m202672221@hust.edu.cn/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-19T18:43:08.583Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

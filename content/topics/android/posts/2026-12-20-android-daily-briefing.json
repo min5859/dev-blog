@@ -1,0 +1,136 @@
+{
+  "id": "2026-12-20-android-daily-briefing",
+  "topic": "android",
+  "title": "2026-12-20 wrapfd·UFS 회귀 ACK — Android 커널",
+  "headline": "android16-6.12에 wrapfd CLOEXEC 순서 수정과 UFS·Binder 회귀 백포트가 이어지고, mainline은 CMA·Rust wrapfd 기반을 보강합니다.",
+  "date": "2026-12-20",
+  "summary": "ACK android16-6.12과 mainline에 wrapfd 보안 순서, 스토리지·Binder 회귀, x86 GKI 빌드 정리 커밋이 반영되었습니다. Rust wrapfd KUnit과 anon_inode 바인딩으로 GKI x86_64 CI 공백을 메우는 변경도 mainline에 들어갔습니다.",
+  "tags": [
+    "안드로이드",
+    "커널",
+    "ACK",
+    "wrapfd",
+    "GKI"
+  ],
+  "highlights": [
+    {
+      "title": "wrapfd close_on_exec 설치 순서",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "android16-6.12 ACK·wrapfd 사용자 공간 연동",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/04fa9d0fc3dd588344895c05f10dd99944ee462a",
+      "if": "android16-6.12에서 wrapfd를 fork·exec 경로와 연동한다면",
+      "do": "fdtable 반영 전 close_on_exec가 설정되는 백포트 커밋이 포함된 빌드를 사용하세요",
+      "verify": "커밋 인용문의 fork·execve 레이스 설명과 설치 순서 변경을 원문에서 확인하세요"
+    },
+    {
+      "title": "CMA frozen 할당 __GFP_COMP 허용",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ACK mainline 메모리/CMA 담당, hugetlb·dmabuf 연계 벤더",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/88d6047cfd059d58bb7bb3c55e688bcd249ae222",
+      "if": "compound frozen CMA·hugetlb 조합 워크로드를 ACK mainline에서 검증 중이라면",
+      "do": "Bug 504857152 수정이 들어간 __cma_alloc_frozen() gfp 검사 변경을 반영한 커널로 할당 경고·실패 여부를 재측정하세요",
+      "verify": "cma_alloc_frozen_compound() 경고·실패 인용과 __GFP_COMP 허용 내용을 커밋에서 확인하세요"
+    },
+    {
+      "title": "UFS err_handler 조기 link recovery 제한",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "android16-6.12 ACK·UFS 스토리지·전원관리 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/ee3507713b5c2679fee7c09c0d77af46d1b91342",
+      "if": "시스템 suspend/resume·shutdown 중 스토리지 불안정이 Bug 567580121·594582761과 연관된다면",
+      "do": "WLUN 런타임 PM 콜백 중에만 조기 recovery가 돌도록 백포트된 빌드에서 stress를 재실행하세요",
+      "verify": "err_handler와 __ufshcd_wl_resume()의 동시 link recovery 인용을 원문에서 확인하세요"
+    },
+    {
+      "title": "테스트용 wrapfd SELinux 컨텍스트 분리",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "wrapfd·Rust wrapfd·보안 정책 담당",
+      "verifyLink": "https://android.googlesource.com/kernel/common/+/6f5b4e6ded09cc63801609fd8e9b9bc20e93b016",
+      "if": "KUnit에서 wrapfd 생성이 커널 보안 도메인 권한으로 막힌다면",
+      "do": "테스트 경로의 anon_inode_getfile() 사용 변경이 포함된 mainline을 취해 KUnit을 재실행하세요",
+      "verify": "프로덕션 경로에서 anon_inode_getfile() 미사용 여부는 Rust/C 구현 전반을 추가로 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ANDROID: mm: cma: allow __GFP_COMP in __cma_alloc_frozen()**\n\n__cma_alloc_frozen()의 gfp 검사에 __GFP_COMP를 허용해 cma_alloc_frozen_compound() 및 hugetlb CMA frozen 할당이 경고 없이 동작하도록 수정했습니다.\n\n영향: 이전 __cma_alloc API 도입 시 gfp 화이트리스트가 compound frozen CMA 경로를 막아 거대 페이지·CMA 조합 워크로드에서 할당 실패 회귀가 났으며, ACK mainline에 수정이 들어갑니다.\n\n> every cma_alloc_frozen_compound() call warns and fails, e.g., from hugetlb_cma_alloc_frozen_folio(). Allow __GFP_COMP\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/88d6047cfd059d58bb7bb3c55e688bcd249ae222)\n\n**BACKPORT: FROMGIT: scsi: ufs: core: Limit early link recovery in the error handler to runtime PM**\n\nufshcd_err_handler()의 pm_op_in_progress 조기 link recovery를 WLUN 런타임 suspend/resume 중일 때만 수행하도록 ufshcd_in_wl_rpm_callback()으로 제한했습니다.\n\n영향: 시스템 suspend/resume·shutdown 중에도 조기 recovery가 돌면 __ufshcd_wl_resume()과 err_handler가 동시에 link recovery·리셋을 걸어 스토리지 불안정·데드락 회귀를 유발할 수 있습니다.\n\n> both ufshcd_err_handler() and __ufshcd_wl_resume() call ufshcd_link_recovery(), and the host and the device may be reset at the same time\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/ee3507713b5c2679fee7c09c0d77af46d1b91342)\n\n**FROMGIT: rust_binder: unregister shrinker if binderfs initialization fails**\n\nbinderfs 초기화 실패 시 등록만 되고 남던 Binder shrinker와 list_lru를 해제 경로에서 unregister·정리하도록 수정했습니다.\n\n영향: 초기화 실패 후에도 shrinker가 남으면 reclaim 콜백과 teardown이 겹쳐 use-after-free·메모리 누수 위험이 있어 ACK android16-6.12에 upstream 수정이 반영됩니다.\n\n> If init_rust_binderfs() fails, the driver returns an error but leaves the shrinker registered\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/e6ee543f39ef50bbdb45bf887a0cc6be0d414229)\n\n**ANDROID: wrapfd: Set close_on_exec before wrapfd is visible**\n\nwrapfd를 fdtable에 설치하기 전에 close_on_exec 플래그를 먼저 설정해 fork 후 exec 사이의 레이스를 제거했습니다.\n\n영향: exec 시 fd가 닫히지 않으면 자식 프로세스에 민감한 wrap fd가 유출될 수 있어 Android 16 6.12 ACK에 보안 순서 수정이 백포트됩니다.\n\n> set the close_on_exec flag in the fdtable before installing the wrapfd\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/04fa9d0fc3dd588344895c05f10dd99944ee462a)\n\n**ANDROID: rust_wrapfd: Allow creating wraps without security contexts**\n\n테스트용 wrap 생성 시 anon_inode_create_getfile() 대신 anon_inode_getfile()을 써 SELinux 보안 컨텍스트 없이 wrap을 만들 수 있게 했습니다.\n\n영향: KUnit이 wrapfd를 검증하려면 커널 도메인에서 fd를 열 수 있어야 하며, 프로덕션 경로의 SELinux 제한과 테스트 경로를 분리합니다.\n\n> use the anon_inode_getfile() function to create wraps for tests\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/6f5b4e6ded09cc63801609fd8e9b9bc20e93b016)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()**\n\nRust에서 anon_inode_getfile()로 싱글톤 익명 inode에 묶인 파일을 만들 수 있는 바인딩·플러밍을 추가했습니다.\n\n영향: wrapfd가 전용 inode와 SELinux 정책을 쓰는 설계에서 커널 보안 도메인(kthread/KUnit)은 wrap 생성이 거부되므로, 테스트·비정책 경로를 위한 기반 API입니다.\n\n> use anon_inode_getfile() to create a Wrap file tied to the singleton inode\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/7043ed70286d55148d7bb0cd1b87f52a24f247ab)\n\n**ANDROID: rust: wrapfd: Add hooks for the wrapfd KUnit test**\n\nCONFIG_ANDROID_WRAPFD_KUNIT_TEST 시 Rust wrapfd 드라이버가 create_wrapfd()/empty_wrapfd() 훅을 C와 동일 시맨틱으로 export하고, EXPORTED_FOR_KUNIT_TESTING 네임스페이스로 테스트 모듈만 링크하게 했습니다.\n\n영향: GKI가 CONFIG_ANDROID_WRAPFD=y로 Rust 드라이버만 빌드할 때 기존 C export가 없어 wrapfd_kunit.c가 심볼을 못 찾던 빌드·CI 공백을 메웁니다.\n\n> Export the hooks with EXPORT_SYMBOL_NS_GPL() in the EXPORTED_FOR_KUNIT_TESTING namespace\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/2f6beaf2445ef8f8f6e7818e609311b96bd4f326)\n\n**ANDROID: GKI: x86: Disable CONFIG_OF**\n\nx86_64 GKI에서 CONFIG_OF 및 OF 의존 Kconfig·모듈 목록을 제거하고, vcpu_stall_detector 등은 arm 전용 리스트로 옮기며 X86용 GENERIC_PINCTRL을 보강했습니다.\n\n영향: x86 GKI는 DTB 없이 부팅하므로 OF 활성화는 불필요한 심볼·모듈·Kconfig를 끌어와 빌드와 GKI 모듈 세트를 bloated하게 만들었고, upstream 정렬로 유지보수 부담을 줄입니다.\n\n> never passes a DTB to Linux on x86_64\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/901aea037d990ae5115c9f7f7aa023480f525a9a)\n\n**Revert \"ANDROID: mm: add vendor hooks to optimize legacy LRU direct reclaim\"**\n\nandroid_vh_reclaim_target_lruvec_exit·android_vh_scan_page_skip_current_prio 벤더 훅 추가 커밋을 revert해 훅을 ACK에서 제거했습니다.\n\n영향: 어느 벤더도 쓰지 않는 훅은 향후 LTS 머지 마찰만 키우므로 제거했으며, 실사용 벤더는 ABI 리스트와 함께 재도입해야 합니다.\n\n> The hooks android_vh_reclaim_target_lruvec_exit and android_vh_scan_page_skip_current_prio are not used by any vendor\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/1a9bc450b53e8e22e0260ac965486ba7cd92a8f8)\n\n**Revert^2 \"ANDROID: GKI: add vendor hook in count_shadow_nodes\"**\n\ncount_shadow_nodes 벤더 훅을 제거했던 revert(4171c61a)를 다시 revert하여 훅을 android16-6.12 ACK에 복원했습니다.\n\n영향: b/597876773로 인한 회귀를 되돌리며 shadow node 계측·벤더 확장 지점을 다시 제공합니다(신뢰도 medium—4171c61a 본문은 googlesource에서 직접 열리지 않아 LRU revert와의 부모 순서는 git log로만 확인 가능).\n\n> Reason for revert: b/597876773\n\n[원문 확인](https://android.googlesource.com/kernel/common/+/88bc992d96cf4fbac740055ceaa7c815eb2c75b6)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ANDROID: mm: cma: allow __GFP_COMP in __cma_alloc_frozen()",
+      "url": "https://android.googlesource.com/kernel/common/+/88d6047cfd059d58bb7bb3c55e688bcd249ae222",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: anon_inodes: Add support for anon_inode_getfile()",
+      "url": "https://android.googlesource.com/kernel/common/+/7043ed70286d55148d7bb0cd1b87f52a24f247ab",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust_wrapfd: Allow creating wraps without security contexts",
+      "url": "https://android.googlesource.com/kernel/common/+/6f5b4e6ded09cc63801609fd8e9b9bc20e93b016",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: rust: wrapfd: Add hooks for the wrapfd KUnit test",
+      "url": "https://android.googlesource.com/kernel/common/+/2f6beaf2445ef8f8f6e7818e609311b96bd4f326",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: wrapfd: Set close_on_exec before wrapfd is visible",
+      "url": "https://android.googlesource.com/kernel/common/+/04fa9d0fc3dd588344895c05f10dd99944ee462a",
+      "note": "commit"
+    },
+    {
+      "title": "BACKPORT: scsi: ufs: Limit early link recovery to runtime PM",
+      "url": "https://android.googlesource.com/kernel/common/+/ee3507713b5c2679fee7c09c0d77af46d1b91342",
+      "note": "commit"
+    },
+    {
+      "title": "FROMGIT: rust_binder: unregister shrinker if binderfs init fails",
+      "url": "https://android.googlesource.com/kernel/common/+/e6ee543f39ef50bbdb45bf887a0cc6be0d414229",
+      "note": "commit"
+    },
+    {
+      "title": "ANDROID: GKI: x86: Disable CONFIG_OF",
+      "url": "https://android.googlesource.com/kernel/common/+/901aea037d990ae5115c9f7f7aa023480f525a9a",
+      "note": "commit"
+    },
+    {
+      "title": "Revert ANDROID mm vendor hooks legacy LRU direct reclaim",
+      "url": "https://android.googlesource.com/kernel/common/+/1a9bc450b53e8e22e0260ac965486ba7cd92a8f8",
+      "note": "commit"
+    },
+    {
+      "title": "Revert^2 ANDROID GKI vendor hook in count_shadow_nodes",
+      "url": "https://android.googlesource.com/kernel/common/+/88bc992d96cf4fbac740055ceaa7c815eb2c75b6",
+      "note": "commit"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-19T18:04:52.137Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/android-newsletter-from-dossier-ko.md"
+  }
+}
