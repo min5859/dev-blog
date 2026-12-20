@@ -1,0 +1,118 @@
+{
+  "id": "2026-12-21-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-21 MSEAL·KVM·DT 보드 — 아키텍처·플랫폼",
+  "headline": "MSEAL 시스템 매핑 봉인을 부팅 시 끌 수 있게 하는 패치와 RISC-V KVM SBI 훅·Rockchip·Qualcomm DT 보드 지원이 메일링에 올라왔습니다.",
+  "date": "2026-12-21",
+  "summary": "mm 쪽 mseal sysmap 시리즈는 기본 봉인을 유지하면서 no_mseal_sys_mappings로 부팅 시 opt-out할 수 있게 합니다. RISC-V KVM SBI SSE 준비용 전역·per-VM 훅과 RV1103 Luckfox·SM7550 Camano devicetree 논의도 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "아키텍처",
+    "플랫폼",
+    "RISC-V",
+    "arm64",
+    "Rockchip"
+  ],
+  "highlights": [
+    {
+      "title": "mseal sysmap: 부팅 시 시스템 매핑 봉인 선택",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "mm/mseal·vDSO·플랫폼 보안 하드닝 및 CRIU/마이그레이션 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/cover.1797787473.git.chris@chrisdown.name/",
+      "if": "CRIU·vDSO 재배치·일부 디버깅 도구와 봉인 정책이 충돌할 수 있다면",
+      "do": "기본 봉인과 no_mseal_sys_mappings 부팅 opt-out 정책을 함께 검토하세요",
+      "verify": "커버레터에서 빌드 시 분리 커널 요구와 부팅 시 관리자 선택 목적을 원문으로 확인하세요"
+    },
+    {
+      "title": "RISC-V KVM: SBI 확장용 global·per-VM 훅",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "RISC-V KVM·SBI 확장(SSE)·kvm-unit-tests 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261220140727.1258131-1-clement.leger@linux.dev/",
+      "if": "게스트에서 SBI SSE·PMU overflow 이벤트를 쓰려는 경우",
+      "do": "선행 SBI SSE 호스트 패치와 이 프레임워크 확장 적용 순서를 맞추세요",
+      "verify": "시리즈 커버에서 SBI SSE 추가와 패치 2–3의 훅 확장 설명을 원문에서 확인하세요"
+    },
+    {
+      "title": "Camano(SM7550): Edge 50 Pro 실기 검증·DT 라벨",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "SM7550/Camano·Qualcomm arm64 devicetree 및 메인라인 폰 포팅 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/82057631-d47a-4d65-bcc3-08049c8b1d3a@gmail.com/",
+      "if": "Motorola 부트로더가 firmware·arch_timer 라벨을 DTBO로 요구하는 보드를 bring-up한다면",
+      "do": "camano.dtsi 공유 대신 보드 DTS override 패턴을 따르세요",
+      "verify": "UFS userspace 부팅·suspend/resume 보고와 Gunyah 오버레이 요구를 스레드에서 확인하세요"
+    },
+    {
+      "title": "Luckfox Pico Mini B(RV1103) devicetree",
+      "priority": "중",
+      "impactType": "project",
+      "affectedAudience": "Rockchip RV1103·Luckfox 보드 devicetree 및 NAND/UBI 이미지 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261220154055.2545623-5-weihong.guan@gmail.com/",
+      "if": "Rockchip USB 로더가 NAND 상단만 덮어 리플래시 후 UBI attach가 실패할 수 있다면",
+      "do": "UBI 파티션 끝을 NAND 끝에서 1MiB 앞에 두는 DT 레이아웃을 참고하세요",
+      "verify": "패치 설명의 섹터 상한과 UBI 헤더 잔존 시 attach 거부 문구를 원문에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**mseal sysmap: Choose system mapping sealing at boot**\n\nv5 5패치 시리즈는 시스템 매핑 봉인(MSEAL_SYSTEM_MAPPINGS)을 빌드 시 고정이 아니라 부팅 시 no_mseal_sys_mappings로 끌 수 있게 하고, MSEAL Kconfig를 mm/로 옮기며 uprobe 트램폴린은 no_seal로 비봉인 처리합니다.\n\n영향: 봉인 on/off마다 별도 커널을 빌드하던 운영 부담을 줄이지만 CRIU·vDSO 재배치·일부 디버깅 도구와 충돌할 수 있어 플랫폼/가상화 호스트는 기본 봉인과 부팅 opt-out 정책을 함께 검토해야 합니다.\n\n> System mapping sealing is currently a build time choice. Hosts which want it and hosts which need to move or unmap these mappings therefore need separate kernels\n\n> Retain sealing by default when built in, with no_mseal_sys_mappings as the boot-time opt-out\n\n[원문 확인](https://lore.kernel.org/linux-riscv/cover.1797787473.git.chris@chrisdown.name/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**ARM: dts: rockchip: Add Luckfox Pico Mini B**\n\nv5 시리즈 4/4 패치는 Rockchip RV1103 기반 Luckfox Pico Mini B(인패키지 64MB DDR2, 128MB SPI NAND, microSD, UART2 콘솔)용 devicetree를 추가하고, Rockchip USB 로더가 NAND 상단 0x7f80000 바이트만 덮는 제약에 맞춰 UBI 파티션 끝을 NAND 끝에서 1MiB 앞으로 둡니다.\n\n영향: 리플래시 후 상단 블록에 이전 UBI 헤더가 남아 attach가 실패하는 실무 함정을 DT에서 미리 피하므로 RV1103/ Luckfox 계열 보드 포팅·이미지 제작 담당자에게 바로 적용 가능한 레퍼런스입니다.\n\n> The ubi partition ends 1 MiB before the end of the NAND: Rockchip's USB loader, which every flashing tool goes through, reaches only the first 261120 sectors\n\n> blocks past that would keep UBI headers from an earlier image across a reflash, and UBI would refuse to attach.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261220154055.2545623-5-weihong.guan@gmail.com/)\n\n**RISCV: KVM: add global and per-VM init/exit hooks for SBI extensions**\n\nSBI SSE( Supervisor Software Events ) KVM 지원 7패치 시리즈의 2/7로, kvm_vcpu_sbi_extension에 global_init/global_exit·init_vm/destroy_vm 훅을 추가해 riscv_kvm_init·VM 생명주기에서 SBI 확장이 전역·per-VM 자원을 할당할 수 있게 합니다.\n\n영향: SSE는 초기화 시점이 여러 단계로 나뉘어 기존 per-vCPU SBI 훅만으로는 부족하므로 RISC-V KVM 호스트·게스트가 SSE/PMU overflow 이벤트를 쓰려면 이 프레임워크 확장과 선행 SBI SSE 호스트 패치 적용 순서를 따라야 합니다. 선행 Linux RISC-V SBI SSE 호스트 지원과의 리베이스·머지 순서는 확인이 필요합니다.\n\n> Add global_init/global_exit hooks, called once from riscv_kvm_init() and kvm_riscv_teardown(), and init_vm/destroy_vm hooks\n\n> This series adds support for the SBI SSE (Supervisor Software Events) extension to RISC-V KVM.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261220140727.1258131-3-clement.leger@linux.dev/)\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261220140727.1258131-1-clement.leger@linux.dev/)\n\n**arm64: dts: qcom: Add initial support for Camano and the OnePlus Nord CE 4**\n\nCamano(SM7550) v3 시리즈에 대한 Motorola Edge 50 Pro 실기 Tested-by가 올라왔으며 UFS 부팅·8 CPU·remoteproc·suspend/resume 등이 동작했고, Gunyah DTBO가 요구하는 firmware/arch_timer 라벨은 SoC dtsi가 아닌 보드 DTS에서 추가하자는 유지보수자 답변이 이어졌습니다.\n\n영향: 동일 SM7550 SoC를 쓰는 벤더마다 예약 메모리·DT 라벨 요구가 달라 멀티폰 bring-up 시 camano.dtsi를 그대로 쓰지 못할 수 있어 Qualcomm arm64 플랫폼 포터는 보드별 override 패턴을 확인해야 합니다.\n\n> It boots to a full userspace from UFS. GCC, RPMh clocks, TCSR, TLMM, PDC, SMMU, IPCC, AOSS, SPMI, SCM, GPI DMA\n\n> The Motorola bootloader applies a Gunyah device tree overlay at boot that targets the labels \"firmware\" and \"arch_timer\"\n\n> Nothing in camano.dtsi or the benz dts uses these labels, so I'd rather not add them to the SoC dtsi.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/82057631-d47a-4d65-bcc3-08049c8b1d3a@gmail.com/)\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/aygRjl37-fwrckck@inferno0230.in/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ARM: dts: rockchip: Luckfox Pico Mini B (패치 5/5)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261220154055.2545623-5-weihong.guan@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "mseal sysmap: Choose system mapping sealing at boot (cover)",
+      "url": "https://lore.kernel.org/linux-riscv/cover.1797787473.git.chris@chrisdown.name/",
+      "note": "thread"
+    },
+    {
+      "title": "RISCV: KVM: SBI extensions hooks (2/7)",
+      "url": "https://lore.kernel.org/linux-riscv/20261220140727.1258131-3-clement.leger@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "RISC-V KVM SBI SSE series (cover)",
+      "url": "https://lore.kernel.org/linux-riscv/20261220140727.1258131-1-clement.leger@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "Camano v3: Motorola Edge 50 Pro Tested-by",
+      "url": "https://lore.kernel.org/linux-arm-kernel/82057631-d47a-4d65-bcc3-08049c8b1d3a@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Camano: DT firmware/arch_timer 라벨 유지보수자 답변",
+      "url": "https://lore.kernel.org/linux-arm-kernel/aygRjl37-fwrckck@inferno0230.in/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-20T18:37:28.955Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

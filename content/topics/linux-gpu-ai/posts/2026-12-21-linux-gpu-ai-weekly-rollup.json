@@ -1,0 +1,127 @@
+{
+  "id": "2026-12-21-linux-gpu-ai-weekly-rollup",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-21 주간 요약",
+  "headline": "drm/amdgpu 스케줄러·GPU 리셋·PCIe error recovery 유지보수 주목: drm/amdgpu: dump a single de",
+  "date": "2026-12-21",
+  "summary": "오늘의 핵심: 릴리스/로드맵 0건, 회귀·보안 신호 6건, 핵심 변경 2건. 리서치 dossier 의 출처를 근거로 정리했습니다.",
+  "tags": [
+    "주간"
+  ],
+  "highlights": [
+    {
+      "title": "drm/amdgpu: dump a single device directly on a job timeout",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/amdgpu 스케줄러·GPU 리셋·PCIe error recovery 유지보수",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261220163920.3069286-2-sashal@kernel.org/raw",
+      "if": "drm/amdgpu 스케줄러·GPU 리셋·PCIe error recovery 유지보수라면",
+      "do": "Sasha Levin 2/2 패치가 XGMI hive가 없는 단일 GPU에서 job timeout 시 amdgpu_job_core_dump()가",
+      "verify": "출처를 열어 본문과 대조해 확인하세요: https://lore-kernel.gnuweeb.org/dri-devel/20261220163920.3069286-2-sashal@kernel.org/raw"
+    },
+    {
+      "title": "drm/amdgpu: serialize writers of the amdgpu_preempt_ib debugfs file",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/amdgpu debugfs·gfx ring 선점·reset_domain 잠금 설계 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/dri-devel/20261220171730.3509364-1-sashal@kernel.org/raw",
+      "if": "drm/amdgpu debugfs·gfx ring 선점·reset_domain 잠금 설계 담당라면",
+      "do": "패치가 per-device ib_preempt_mutex를 추가해 root 전용 amdgpu_preempt_ib debugfs 동시 쓰기를 직렬",
+      "verify": "출처를 열어 본문과 대조해 확인하세요: https://lore-kernel.gnuweeb.org/dri-devel/20261220171730.3509364-1-sashal@kernel.org/raw"
+    },
+    {
+      "title": "accel/ivpu: Fix mmap of userptr and non-mappable BOs",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "accel/ivpu·Intel NPU 스택, stable 백포트 추적자",
+      "verifyLink": "https://patchwork.kernel.org/project/dri-devel/cover/20261219183015.155097-1-swizzguy76@gmail.com/",
+      "if": "accel/ivpu·Intel NPU 스택, stable 백포트 추적자라면",
+      "do": "v2 3패치가 userptr BO mmap 시 dma_buf_mmap(NULL) WARN을 막고, DRM_IVPU_BO_MAPPABLE 없이 생",
+      "verify": "출처를 열어 본문과 대조해 확인하세요: https://patchwork.kernel.org/project/dri-devel/cover/20261219183015.155097-1-swizzguy76@gmail.com/"
+    },
+    {
+      "title": "drm/panel: visionox-vtdr6130: Keep the panel in reset from probe",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/panel·Qualcomm DSI bring-up, Visionox VTDR6130 탑재 보드",
+      "verifyLink": "https://patchwork.kernel.org/series/1249014/mbox/",
+      "if": "drm/panel·Qualcomm DSI bring-up, Visionox VTDR6130 탑재 보드라면",
+      "do": "probe에서 reset GPIO를 deassert 대신 assert로 요청해 부트로더가 켜 둔 패널이 prepare 전까지 리셋 상태로 유지되",
+      "verify": "출처를 열어 본문과 대조해 확인하세요: https://patchwork.kernel.org/series/1249014/mbox/"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/amdgpu: dump a single device directly on a job timeout**\n\nSasha Levin 2/2 패치가 XGMI hive가 없는 단일 GPU에서 job timeout 시 amdgpu_job_core_dump()가 스택 로컬 리스트에 adev->reset_list를 무잠금으로 연결하던 경로를 제거하고, amdgpu_job_do_core_dump()를 직접\n\n영향: PCIe AER 복구 중 slot_reset()/resume()이 timeout 핸들러 스택의 리스트를 걷는 상황에서 reset_list 이중 연결로 PCI 복구 스레드가 크래시하거나 멈출 수 있어, 단일 GPU·PCIe 에러 복구 경로를 다루는 amdgpu 담당자에게 직접적입니다.\n\n> Without a hive, amdgpu_job_core_dump() links adev->reset_list into a list on its own stack with no lock\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261220163920.3069286-2-sashal@kernel.org/raw)\n\n**drm/amdgpu: serialize writers of the amdgpu_preempt_ib debugfs file**\n\n패치가 per-device ib_preempt_mutex를 추가해 root 전용 amdgpu_preempt_ib debugfs 동시 쓰기를 직렬화하고, reset rw_semaphore read 획득 뒤에만 이전 선점 실패 여부를 검사하도록 순서를 바꿉니다.\n\n영향: reset lock이 mutex에서 rw_semaphore로 바뀐 뒤 debugfs 선점 테스트가 겹치면 동일 링 작업이 이중 제출·스케줄러 조기 재시작·gfx9 SDMA/VPE 패킷 인터리브로 이어질 수 있어, debugfs·선점 경로를 쓰는 amdgpu 검증·디버깅에 영향이 큽니다.\n\n> Unfinished jobs can then be submitted twice, the first call to finish restarts the scheduler while the other one is still working on the ring\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261220171730.3509364-1-sashal@kernel.org/raw)\n\n**accel/ivpu: Fix mmap of userptr and non-mappable BOs**\n\nv2 3패치가 userptr BO mmap 시 dma_buf_mmap(NULL) WARN을 막고, DRM_IVPU_BO_MAPPABLE 없이 생성된 BO의 mmap을 다시 거부하며 BO_INFO에 mmap_offset 0을 보고하고, imported/userptr BO를 preempti\n\n영향: Meteor Lake NPU(ivpu) userspace는 BO mmap·플래그 의미에 의존하며, userptr WARN은 panic_on_warn 환경에서 장애로 이어질 수 있고 v6.8 GEM shmem 전환(8d88e4cdce4f) 이후 문서화된 MAPPABLE 의미가 깨졌다.\n\n> Patch 2 restores the documented DRM_IVPU_BO_MAPPABLE semantics, lost with the switch to the GEM shmem helpers in v6.8\n\n[원문 확인](https://patchwork.kernel.org/project/dri-devel/cover/20261219183015.155097-1-swizzguy76@gmail.com/)\n\n**drm/panel: visionox-vtdr6130: Keep the panel in reset from probe**\n\nprobe에서 reset GPIO를 deassert 대신 assert로 요청해 부트로더가 켜 둔 패널이 prepare 전까지 리셋 상태로 유지되게 하며, awake 중 리셋 직후 init 명령 유실로 TE 없이 검은 화면이 되는 레이스를 피한다.\n\n영향: SM8550 MTP의 Visionox VTDR6130 DSI 패널은 probe→prepare 타이밍에 민감하고, Sony ACX565AKM(7c4bada12d32)과 동일 클래스의 probe 리셋 레이스 수정이다.\n\n> After a reset while awake the panel ignores commands for about 100 ms, so Set Tear On and Exit Sleep Mode get lost.\n\n[원문 확인](https://patchwork.kernel.org/series/1249014/mbox/)\n\n**drm/msm: fix CTL/LM swap on color management changes**\n\nZhongyuan Zhang가 Beat Liechti의 drm/msm CTL/LM 스왑 수정 v3(2패치)를 SM8550(Xiaomi 13 Ultra, DSI+DP)에서 KWin 6.8·v7.4-rc5 위로 재검증했고, 외부 모니터 부팅 후 로그인·Night Light·DPMS 시나리오\n\n영향: 컬러 관리(CTM/GAMMA_LUT) 변경 시 DPU의 CTL/LM 할당이 뒤바뀌면 디스플레이가 깨지거나 SMMU fault가 나는 회귀였고, Qualcomm 패널·DP 조합에서의 실기 검증은 msm 드라이버 백포트·배포 판단에 직접 쓰입니다.\n\n> first login after boot with the external monitor on DP ... 3 out of 3 good ... no SMMU faults, picture on the monitor\n\n[원문 확인](https://lore.kernel.org/dri-devel/CAOE8VumgR-7WaFxHutRsLMnrHkKZKJQYLHw94CNzZkhiKssLQA@mail.gmail.com/)\n\n**drm/display: hdmi-state-helper: Reject connectors lacking HDMI funcs**\n\nCristian Ciocaltea가 drm_hdmi_state_helper의 hdmi_compute_config() 시작에서 connector->hdmi.funcs가 없으면 -EINVAL과 디버그 메시지로 조기 반환하도록 하는 패치에 대해, 시리즈 앞 20패치 머지를 요청하는 리마인더를\n\n영향: HDMI state helper 리팩터로 max_bpc/supported_formats 필드가 funcs 콜백으로 옮아가면, drmm_connector_hdmi_init() 없이 helper만 쓰는 커넥터에서 NULL 역참조 대신 기존처럼 graceful -EINVAL을 유지해 DRM \n\n> if (!connector->hdmi.funcs) { drm_dbg_kms(connector->dev, \"Missing HDMI connector funcs.\\n\"); return -EINVAL; }\n\n[원문 확인](https://lore.kernel.org/dri-devel/25a4b0d1-3e15-481a-bb94-9de6d1cc0e97@collabora.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm: add a generic dev_type sysfs attribute**\n\nMario Limonciello v4 14패치 시리즈가 DRM/accel 카드·render·accel 노드에 dev_type sysfs를 추가해 integrated/discrete/virtual을 노출하고, amdgpu·i915·xe·radeon·nouveau·vmwgfx·virtio·\n\n영향: Mesa·테스트·오케스트레이션 스택이 SoC 내장·디스크리트·가상 GPU를 공통 sysfs 경로로 구분할 수 있게 되며, Rust DRM 드라이버는 새 계약과 바인딩 변경을 함께 따라야 합니다.\n\n> This series adds a dev_type file on card, render, and accel nodes that reads \"integrated\", \"discrete\", or \"virtual\"\n\n[원문 확인](https://lore-kernel.gnuweeb.org/dri-devel/20261220-amd-staging-drm-next-v4-0-969a3be6e3e1@kernel.org/raw)\n\n**dt-bindings: display: msm: gpu: describe the A5xx GX and rail power domains**\n\nCPR v16 시리즈 02/70이 Adreno A508/A509/A512/A530/A540용 gpu.yaml에 GX·GPU rail CPR performance·MX power domain를 이름과 함께 최대 3개까지 허용하고, 복수 도메인 시 power-domain-names를 요구한\n\n영향: MSM8996/8998·SDM630/660 A5xx는 rail CPR과 MX OPP가 묶여 있어 단일 domain binding으로는 DT가 실제 전원 구성을 표현하지 못하고, 후속 drm/msm/a5xx 드라이버 패치가 GX를 이름으로 lookup한다.\n\n> Allow the A508, A509, A512, A530 and A540 to list the GX power domain together with the CPR performance domain of their rail and the MX domain, named\n\n[원문 확인](https://patchwork.kernel.org/project/dri-devel/patch/20261219-cpr3-gfx-v16-2-34de6f321794@oss.qualcomm.com/mbox/)"
+    },
+    {
+      "heading": "기타",
+      "body": "국부 드라이버/플랫폼 패치는 본문에서 제외했습니다. 자기 영역 키워드로 lore.kernel.org에서 직접 검색하세요."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/amdgpu: dump a single device directly on a job timeout",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261220163920.3069286-2-sashal@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amdgpu: serialize writers of the amdgpu_preempt_ib debugfs file",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261220171730.3509364-1-sashal@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "accel/ivpu: Fix mmap of userptr and non-mappable BOs",
+      "url": "https://patchwork.kernel.org/project/dri-devel/cover/20261219183015.155097-1-swizzguy76@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/panel: visionox-vtdr6130: Keep the panel in reset from probe",
+      "url": "https://patchwork.kernel.org/series/1249014/mbox/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm: fix CTL/LM swap on color management changes",
+      "url": "https://lore.kernel.org/dri-devel/CAOE8VumgR-7WaFxHutRsLMnrHkKZKJQYLHw94CNzZkhiKssLQA@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/display: hdmi-state-helper: Reject connectors lacking HDMI funcs",
+      "url": "https://lore.kernel.org/dri-devel/25a4b0d1-3e15-481a-bb94-9de6d1cc0e97@collabora.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm: add a generic dev_type sysfs attribute",
+      "url": "https://lore-kernel.gnuweeb.org/dri-devel/20261220-amd-staging-drm-next-v4-0-969a3be6e3e1@kernel.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "dt-bindings: display: msm: gpu: describe the A5xx GX and rail power domains",
+      "url": "https://patchwork.kernel.org/project/dri-devel/patch/20261219-cpr3-gfx-v16-2-34de6f321794@oss.qualcomm.com/mbox/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "source": "research-dossier",
+    "bucketCounts": {
+      "릴리스/로드맵": 0,
+      "회귀·보안 신호": 6,
+      "핵심 변경": 2,
+      "기타": 0
+    },
+    "entryCount": 8
+  }
+}

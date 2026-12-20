@@ -1,0 +1,101 @@
+{
+  "id": "2026-12-21-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-21 virtio 재개 XDP 복구 — Perf·RT",
+  "headline": "virtio_net 재개 후 MAC·VLAN·XDP 미복구 회귀에 v4 수정이 stable Cc까지 달렸고, x86 SHA-1·SM3 FPU 4KiB 청킹 v1이 linux-rt-devel에 올라왔습니다.",
+  "date": "2026-12-21",
+  "summary": "Haishuang Yan의 virtio_net virtnet_restore() 시리즈 v4는 suspend/resume 이후 필터·XDP 무력화와 ethtool -L 시 oops 위험을 겨냥합니다. Lukas Beckmann은 SHA-2와 같은 yielding 패턴을 SHA-1·SM3 x86 암호 경로에 맞추는 패치를 제출했으며, 머지 일정은 아직 확인되지 않았습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "암호",
+    "virtio"
+  ],
+  "highlights": [
+    {
+      "title": "virtio_net: resume 시 수신 필터·XDP 복구",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "virtio_net·XDP·가상화 suspend/resume 운영자, stable 백포트 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/netdev/20261220130103.12506-1-yanhaishuang@cmss.chinamobile.com/raw",
+      "if": "가상 게스트에서 suspend/resume 뒤 XDP_DROP·MAC·VLAN 필터를 쓰는 배포를 운영한다면",
+      "do": "재개 직후 ARP 응답과 ethtool -L 동작을 스모크 테스트하고 netdev 스레드 v4 합류·stable Cc 여부를 추적하십시오",
+      "verify": "원문 스레드에서 수정 전 0/5·수정 후 5/5 ARP 재현과 virtnet_rss_update_by_qpairs() divide-by-zero 인용을 확인하십시오"
+    },
+    {
+      "title": "lib/crypto x86/sha1: FPU 구간 4KiB 청킹 v1",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "lib/crypto·x86 암호 가속 유지보수자, PREEMPT_RT 및 장시간 해시 입력을 다루는 스택 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-0-ce54b69423ab@mailbox.org/raw",
+      "if": "커널 내 SHA-1 가속 경로에서 긴 FPU 크리티컬 구간으로 RT 지연이 걱정된다면",
+      "do": "linux-rt-devel v1 2패치 시리즈(선점 yield·AVX2 정리 선택 패치) 리뷰 의견을 남기고 linux-crypto·torvalds 머지 여부는 추가로 확인하십시오",
+      "verify": "패치 1 raw에서 4KiB 청크·청크 사이 선점 문구와 SHA-2에 추가된 yielding과의 대응을 원문으로 대조하십시오"
+    },
+    {
+      "title": "lib/crypto x86/sm3: FPU 구간 4KiB 제한",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "lib/crypto SM3·x86 FPU 경로 담당, RT 및 대용량 해시 워크로드 운영자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/raw",
+      "if": "SM3 x86 AVX 경로로 대용량 해시를 돌리며 선점 불가 구간 길이를 줄여야 한다면",
+      "do": "단일 패치의 청크 처리·벤치 수치를 검토하고 SHA-1 시리즈와 함께 머지될지 crypto-maintainer ACK는 추가 스레드를 보십시오",
+      "verify": "원문에서 입력 크기와 무관한 단일 FPU 구간 설명과 212 MB/s·약 19.3µs FPU 구간 인용을 확인하십시오"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**virtio_net: restore the receive filters and XDP on resume**\n\nHaishuang Yan v4(3패치)는 suspend/resume 후 virtio 리셋으로 사라진 사용자 MAC·VLAN 필터·부착 XDP 프로그램을 virtnet_restore()에서 복구하며, v4 패치 3은 stable Cc와 Kees Cook Tested-by를 달았습니다.\n\n영향: 재개 후 XDP_DROP가 무력화되면 방화벽·필터 정책이 우회되고, xdp_queue_pairs만 남은 상태는 ethtool -L 시 TX watchdog·0으로 나누는 oops로 이어질 수 있어 가상화·XDP 배포의 신뢰 경계 회귀입니다.\n\n> Before the fixes, after resume a new unicast MAC, a VLAN device and a VLAN-filtering bridge (8021q.ko not loaded) each got 0/5 ARP replies; with them, 5/5.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20261220130103.12506-1-yanhaishuang@cmss.chinamobile.com/raw)\n\n**virtio_net: resume 시 xdp_queue_pairs만 남는 상태**\n\n수정 전에는 재개 뒤 프로그램 없이 xdp_queue_pairs만 설정된 채 ethtool -L이 virtnet_rss_update_by_qpairs()에서 divide-by-zero oops 등을 유발할 수 있었습니다.\n\n영향: XDP attach 차단·TX watchdog과 함께 운영 중 단절·크래시 신호로 이어질 수 있습니다.\n\n> leaving xdp_queue_pairs set without a program after resume lets \"ethtool -L\" trigger a TX watchdog, block further attach, or divide by zero in virtnet_rss_update_by_qpairs() (an oops)\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20261220130103.12506-1-yanhaishuang@cmss.chinamobile.com/raw)\n\nrestore 실패 경로와 suspend 중 detach 시나리오는 작성자가 미검증으로 명시했으며, net 합류 일정 및 stable 백포트 대상 브랜치는 아직 확정되지 않았습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**lib/crypto: x86/sha1: Limit FPU section length**\n\nLukas Beckmann이 x86 SHA-1 가속 경로(SHA-NI·AVX2·AVX·SSSE3)에서 FPU 크리티컬 섹션을 최대 4KiB 청크로 나누고 청크 사이에 선점을 허용하는 2패치 v1 시리즈를 linux-rt-devel에 올렸습니다. SHA-2에 적용된 yielding 패턴을 SHA-1에 맞추는 후속입니다.\n\n영향: 커널 내 SHA-1 해시가 긴 단일 FPU 구간으로 실행되면 선점이 막혀 RT·보안 워크로드 모두에서 스케줄링 지연이 커질 수 있습니다.\n\n> It adds the yielding to SHA-1 as it has been added to SHA-2.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-0-ce54b69423ab@mailbox.org/raw)\n\n**lib/crypto: x86/sha1 FPU 4KiB 청크 처리**\n\n패치 1은 데이터를 최대 4KiB 단위로 처리하고 다른 x86 FPU 함수와 같이 청크 사이 선점을 허용합니다.\n\n영향: RT 관점에서 FPU 구간 최대 길이를 예측 가능하게 줄입니다.\n\n> Process the data in chunks of at most 4KiB and allow preemption in between chunks as it is already done for other x86 functions using FPU.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/20261219-x86-sha1-fpu-chunking-v1-1-ce54b69423ab@mailbox.org/)\n\nEric Biggers는 SHA-1·SM3을 SHA-2 청킹 다음 논리적 단계로 언급했습니다. 아직 linux-crypto·torvalds 머지 여부와 최종 타깃 트리는 확인하지 못했습니다.\n\n> SHA1 and SM3 are not the only ones remaining, but those two would be a logical next step.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261216202933.GH2008@quark/)\n\n**lib/crypto: x86/sm3: Limit FPU sections to 4 KiB**\n\n동일 작성자가 x86 SM3 AVX 경로에도 FPU 크리티컬 섹션을 4KiB 청크로 제한하고 청크 사이 선점을 허용하는 단일 패치를 제출했으며, 1M 벤치에서 ~212 MB/s로 청크당 ~19.3µs FPU 구간임을 보고합니다.\n\n영향: SM3(GB/T·ISO 해시)도 대용량 입력 시 선점 불가 구간이 길어질 수 있어, 중국 표준 암호 스택·RT 환경에서 동일한 20µs급 FPU 구간 목표를 맞추는 보완입니다.\n\n> On x86 the SM3 functions run in a single FPU critical section regardless of the input size.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/raw)\n\n**lib/crypto x86/sm3 벤치·20µs 목표**\n\n처리량 212 MB/s는 약 19.3µs FPU 구간 길이로 20µs 목표에 근접합니다.\n\n영향: 장시간 해시 입력 워크로드에서 스케줄러 친화적 FPU 사용을 기대할 수 있습니다.\n\n> The throughput of 212 MB/s results in ~19.3 µs FPU section length which is close to the 20 µs target.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/raw)\n\nSHA-1 시리즈와 함께 머지될지, crypto-maintainer ACK 상태는 추가 스레드 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "**virtio_net v4 검증 환경**\n\nKASAN·lockdep를 켠 arm64 s2idle(TCG)에서 8021q 모듈 구성으로 테스트했다고 보고합니다.\n\n영향: 가상화·모듈형 VLAN 환경에서의 회귀 수정 신뢰도를 높이는 근거입니다.\n\n> Tested with s2idle on arm64 (TCG), KASAN and lockdep on, 8021q as a module.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20261220130103.12506-1-yanhaishuang@cmss.chinamobile.com/raw)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "lib/crypto x86/sha1 FPU chunking v1-0",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sha1-fpu-chunking-v1-0-ce54b69423ab@mailbox.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crypto x86/sha1 FPU chunking v1-1",
+      "url": "https://lore-kernel.gnuweeb.org/all/20261219-x86-sha1-fpu-chunking-v1-1-ce54b69423ab@mailbox.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Eric Biggers on SHA-1·SM3 as next FPU chunking step",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261216202933.GH2008@quark/",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crypto x86/sm3 FPU chunking v1-1",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261219-x86-sm3-fpu-chunking-v1-1-7d2a453da4d0@mailbox.org/raw",
+      "note": "thread"
+    },
+    {
+      "title": "virtio_net restore filters and XDP on resume v4",
+      "url": "https://lore-kernel.gnuweeb.org/netdev/20261220130103.12506-1-yanhaishuang@cmss.chinamobile.com/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-20T18:35:21.097Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
