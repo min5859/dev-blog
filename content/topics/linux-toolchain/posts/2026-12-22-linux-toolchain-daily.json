@@ -1,0 +1,108 @@
+{
+  "id": "2026-12-22-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2026-12-22 GenDisk fops.owner — 리눅스 도구체인",
+  "headline": "Rust GenDisk가 block fops.owner로 모듈 핀을 걸고, rcpufreq_dt·BLK_DEV_MAX_SECTORS·nova-core zerocopy 패치가 도구체인 렌즈를 갱신합니다.",
+  "date": "2026-12-22",
+  "summary": "7.3 AUTOSEL용 Rust 블록 GenDisk가 fops.owner를 드라이버 모듈 포인터로 채워 사용 중 rmmod 후 use-after-free를 막습니다. 동시에 cpufreq-dt Rust 포트의 supply 할당 오류 구분, BLK_DEV_MAX_SECTORS 공개 헤더 이동, nova-core FSP zerocopy 전환이 리뷰 큐에 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "rust: GenDisk fops.owner 모듈 핀",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "Rust block(mq/GenDisk)·BLK_DEV_RUST_NULL·stable 백포트 검토 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261221171316.1184659-742-sashal@kernel.org/",
+      "if": "RfL 블록 추상화나 rnull을 stable·커스텀 트리에 올렸다면",
+      "do": "block_device_operations.owner가 NULL이 아닌지, 열린 블록 디바이스에서 rmmod가 막히는지 프로브·언로드 시나리오로 검증하세요",
+      "verify": "lore 스레드에서 7.3 AUTOSEL 포함 여부는 아직 확인이 필요합니다"
+    },
+    {
+      "title": "rcpufreq_dt: supply 할당 실패 전파",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "rcpufreq_dt·Rust cpufreq/OPP·ARM DT 플랫폼 전력 관리 추적",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261221-perf-rcpufreq-static-supply-v2-1-7af1cc2ae89c@gmail.com/",
+      "if": "Qualcomm 등 DT 기반 플랫폼에서 Rust cpufreq-dt 포트를 빌드·실기 검증 중이라면",
+      "do": "CPU0에서 인위적 ENOMEM 시 regulator/OPP가 ‘supply 없음’으로 오인되지 않고 -ENOMEM으로 실패하는지 확인하세요",
+      "verify": "linux-pm 머지 및 mainline rust 브랜치 반영 시점은 확인이 필요합니다"
+    },
+    {
+      "title": "BLK_DEV_MAX_SECTORS를 blkdev.h로 이동",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "Rust block 바인딩·linux-block·rnull 시리즈 추적",
+      "verifyLink": "https://patch.msgid.link/20261219-rnull-overflow-v4-v4-1-da6a7fdf7897@gmail.com",
+      "if": "rnull 또는 Rust 블록 바인딩 재생성 파이프라인을 돌리고 있다면",
+      "do": "bindgen이 include/linux/blkdev.h의 BLK_DEV_MAX_SECTORS(LLONG_MAX>>9)에 접근해 set_capacity()와 동일 상한으로 용량을 거부하는지 확인하세요",
+      "verify": "시리즈 2/2 rnull 용량 검증 패치와 함께 머지되는지는 확인이 필요합니다"
+    },
+    {
+      "title": "nova-core FSP zerocopy 전환",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "nova-core·zerocopy in-kernel·Rust DMA/FSP 바인딩 유지보수",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261221-b4-dma-zerocopy-v1-2-9d65b236783c@nvidia.com/",
+      "if": "인트리 Rust GPU 드라이버나 커널 transmute 래퍼 의존 코드를 유지보수한다면",
+      "do": "FSP 메시지 타입이 zerocopy derive·ref_from_prefix로 바뀌며 제거된 unsafe impl 7개가 빌드·리뷰 기준에 맞는지 확인하세요",
+      "verify": "drm-rust-next 합류 일정 및 GitHub issue #1241 범위는 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**cpufreq: rcpufreq_dt: Propagate supply allocation failures**\n\nv2는 find_supply_names()가 DT 부재와 할당 실패를 구분하지 못하던 문제를 cpufreq-dt와 같이 정적 속성명(cpu0-supply/cpu-supply)으로 조회하고, init()에서 CString·벡터 할당 실패 시 -ENOMEM을 반환하도록 바꿉니다.\n\n영향: Rust cpufreq-dt 포트(06149d8f2216)는 CPU0에서 메모리 부족을 ‘supply 없음’으로 오인해 regulator/OPP 설정을 건너뛰거나 잘못된 supply 이름으로 fallback할 수 있어, Qualcomm 등 DT 기반 플랫폼에서 빌드·런타임 검증 대상입니다.\n\n> find_supply_names() returns None both when the device tree has no\nsupply property and when an allocation fails. As a result, init()\ncan skip regulator configuration even when a supply is present.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261221-perf-rcpufreq-static-supply-v2-1-7af1cc2ae89c@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**rust: block: gen_disk: set fops.owner from driver module pointer**\n\nupstream 67a11f2e0760에 이어 7.3용 AUTOSEL은 Rust GenDisk가 block_device_operations.owner를 NULL 대신 this_module::<T::OwnerModule>()로 채워 블록 디바이스가 열린 동안 모듈 언로드를 막습니다.\n\n영향: RfL 블록 추상화를 쓰는 드라이버(인트리 rnull)는 C 블록 드라이버와 같이 fops->owner로 모듈 핀을 걸어야 하며, NULL이면 rmmod 후 close 경로에서 해제된 모듈 rodata의 fops를 읽을 수 있습니다.\n\n> Set `fops.owner` from the driver module pointer via\n`this_module::<T::OwnerModule>().as_ptr()` instead of defaulting to\nnull, so the module cannot be unloaded while a block device is still\nin use.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261221171316.1184659-742-sashal@kernel.org/)\n\n**block: move BLK_DEV_MAX_SECTORS to blkdev.h**\n\nv4 시리즈 1/2는 BLK_DEV_MAX_SECTORS 매크로를 private block/blk.h에서 include/linux/blkdev.h로 옮겨 공개 블록 헤더·생성 바인딩에서 동일 상한(LLONG_MAX>>9)을 쓸 수 있게 합니다.\n\n영향: rnull 등 Rust 블록 코드가 set_capacity()가 클램프하는 것과 같은 상한으로 용량을 거부하려면 bindgen이 이 매크로에 접근해야 하므로, 블록 UAPI 헤더 노출 변경은 RfL 바인딩 재생성·리뷰 범위에 들어갑니다.\n\n> Move the existing definition to include/linux/blkdev.h, making the macro\navailable to users of the public block-device header. Its value and all\nexisting C uses remain unchanged.\n\n[원문 확인](https://patch.msgid.link/20261219-rnull-overflow-v4-v4-1-da6a7fdf7897@gmail.com)\n\n**gpu: nova-core: convert fsp to use zerocopy**\n\n8패치 시리즈 2/8은 nova-core FSP 메시지 타입을 커널 transmute(AsBytes/FromBytes) 대신 zerocopy derive·ref_from_prefix API로 바꿔 7개의 unsafe impl을 제거합니다.\n\n영향: 인트리 대형 Rust GPU 드라이버가 공식 zerocopy 크레이트 패턴으로 정렬되면 RfL의 transmute 래퍼 의존을 줄이는 선례가 되어, LLVM/Rust 버전 업 시 FFI 안전성·리뷰 기준이 바뀝니다.\n\n> Convert the FSP types to use zerocopy instead of the kernel transmute\nmodule.\n\nThis removes 7 unsafe implementations.\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261221-b4-dma-zerocopy-v1-2-9d65b236783c@nvidia.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**Kbuild fixes for 7.4 #4**\n\nNathan Chancellor GIT PULL kbuild-fixes-7.4-4(78630b9)는 Python .pyc 소스 트리 기록 억제, bash-completion 검색 경로 수정, merge_config.sh awk -r 회귀 수정, clang -Wunsequenced-volatile를 W=2로 내려 -Werror 빌드를 복구합니다.\n\n영향: 7.4 후반 kbuild 회귀는 LLVM=1 -Werror·randconfig·merge_config 기반 CI를 깨므로 도구체인 렌즈 독자는 pull 합류 후 경고 레벨·config 병합 진단 출력 변화를 확인해야 합니다.\n\n> Move a new clang sub-warning, -Wunsequenced-volatile, to W=2 to\nunbreak builds with -Werror.\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20261219233211.GA607907@ax162/)\n\nmainline 7.4에 kbuild-fixes-7.4-4 태그가 머지된 정확한 커밋은 확인이 필요합니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "rust: block: gen_disk: set fops.owner from driver module pointer",
+      "url": "https://lore.kernel.org/rust-for-linux/20261221171316.1184659-742-sashal@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "cpufreq: rcpufreq_dt: Propagate supply allocation failures",
+      "url": "https://lore.kernel.org/rust-for-linux/20261221-perf-rcpufreq-static-supply-v2-1-7af1cc2ae89c@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "block: move BLK_DEV_MAX_SECTORS to blkdev.h",
+      "url": "https://patch.msgid.link/20261219-rnull-overflow-v4-v4-1-da6a7fdf7897@gmail.com",
+      "note": "thread"
+    },
+    {
+      "title": "gpu: nova-core: convert fsp to use zerocopy",
+      "url": "https://lore.kernel.org/rust-for-linux/20261221-b4-dma-zerocopy-v1-2-9d65b236783c@nvidia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Kbuild fixes for 7.4 #4",
+      "url": "https://lore.kernel.org/linux-kbuild/20261219233211.GA607907@ax162/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-21T18:26:13.545Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
