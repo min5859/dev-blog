@@ -1,0 +1,133 @@
+{
+  "id": "2026-12-23-linux-kernel-security-daily",
+  "topic": "linux-kernel-security",
+  "title": "2026-12-23 XDNA UAF·libceph — 커널 보안",
+  "headline": "amdxdna GEM UAF 수정과 libceph feature bit 정리가 리뷰 중이며, 5.10·5.15 EOL 최종 태그와 6.18.70 회귀 revert가 겹칩니다.",
+  "date": "2026-12-23",
+  "summary": "신규로 accel/amdxdna의 drm_file_free 경쟁 UAF 패치와 libceph EC direct reads v3의 SERVER_* bit 정렬이 올라왔습니다. stable·longterm 측면에서는 7.3.10 백포트 묶음과 5.10·5.15 EOL, 6.18.70 필터·tun revert를 배포선에 맞춰 점검해야 합니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "accel/amdxdna aie2_config_cu() GEM lookup UAF 수정",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "accel/amdxdna·DRM GEM 스택 유지보수, AI 가속 워크로드 보안 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/b43c180d-5512-b26e-63f6-d8a82c4b0472@amd.com/",
+      "if": "AMD XDNA 가속 경로에서 drm 파일 종료와 비동기 resume·타임아웃이 겹치는 워크로드를 운영한다면",
+      "do": "drm-misc-fixes 적용 여부와 stable Cc 대상 백포트 계획을 추적하세요",
+      "verify": "스레드 원문에서 UAF 조건과 CU BO 동기 해석 변경을 확인하세요"
+    },
+    {
+      "title": "libceph SERVER_OCTOPUS~UMBRELLA feature bit 정의",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "libceph·Ceph 커널 클라이언트 유지보수, 분산 스토리지 보안 담당",
+      "verifyLink": "https://lore.kernel.org/linux-hardening/20261222-libceph-ec-direct-reads-pool-migration-v3-6-a0d2eba46bc1@uk.ibm.com/",
+      "if": "커널 libceph가 향후 Ceph 서버 기능 협상·EC direct reads·풀 마이그레이션을 다룬다면",
+      "do": "v3 시리즈 전체와 ceph.git bit 레이아웃 정렬을 리뷰 큐에 올리세요",
+      "verify": "bits 31·50·52·53·54 retire와 미광고(advertise) 상태를 패치 본문에서 확인하세요"
+    },
+    {
+      "title": "Linux 6.18.70 sk_filter_reason·tun 필터 revert",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "6.18 longterm 사용자, 네트워크·eBPF 소켓 필터 운영 담당",
+      "verifyLink": "https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.70",
+      "if": "6.18.y에서 VPN·tun 또는 BPF 소켓 필터 동작 이상이 보고되었다면",
+      "do": "패치 레벨이 6.18.70 이상인지 배포 인벤토리에서 확인하세요",
+      "verify": "ChangeLog-6.18.70의 두 revert 항목과 문제 보고 문구를 대조하세요"
+    },
+    {
+      "title": "5.10.276·5.15.227 longterm EOL 최종 릴리스",
+      "priority": "중",
+      "impactType": "release",
+      "affectedAudience": "5.10 longterm 고정 배포·임베디드·일반 Linux 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/r/20261126143605.076581697@linuxfoundation.org",
+      "if": "kernel.org 5.10.y 또는 5.15.y에 고정된 제품 커널을 유지한다면",
+      "do": "상위 LTS 이전·벤더 롱템 또는 자체 백포트 없이는 공식 보안 수정이 끊긴다는 점을 SLA에 반영하세요",
+      "verify": "Greg K-H EOL 공지 메일과 각 ChangeLog 최종 태그를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**Linux 7.3.10 stable**\n\n2026-12-19 태그된 ChangeLog에는 kprobes optprobe 강제 비최적화 경로 UAF 수정, current->fs가 NULL일 때 LSM이 d_path()를 호출하지 않도록 하는 수정, FUSE passthrough가 커널 내부 전용 backing 파일을 거부하는 변경 등 1131건의 백포트가 포함됩니다.\n\n영향: 동적 추적·감사·FUSE passthrough를 운영하는 팀은 CVE 공지 전에도 stable 라인에서 메모리 안전·권한 우회류 수정을 받을 수 있어 백포트·배포 우선순위에 반영해야 합니다. 1131건 전체 중 CVE·미공개 보안 항목의 체계적 목록은 changelog 상위 항목만 확인했습니다.\n\n> kprobes: Fix UAF and queue cooling probes on forced unoptimization\n\n[원문 확인](https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.10)\n\n**Linux 5.10.276 longterm · EOL**\n\n5.10.276은 5.10.y 최종 공식 릴리스로, 모듈 ELF e_shstrndx OOB, VFIO read-only mmap 권한 상승 방지, Bluetooth SCO skb 길이 검사, USB io_edgeport UAF·NULL 역참조 등 260건의 마지막 백포트를 담습니다.\n\n영향: EOL 이후 kernel.org 5.10.y에는 공식 보안 수정이 더 이상 나오지 않아 레거시 고정 커널은 상위 이전·벤더 롱텀·자체 백포트 없이 미수정 결함에 노출됩니다. Android용 Google public kernel 트리의 후속 5.10 유지 기간·패치 정책은 별도로 확인이 필요합니다.\n\n> Note, this is the LAST 5.10.y kernel release to happen.  After this, it is end-of-life.\n\n[원문 확인](https://lore.kernel.org/r/20261126143605.076581697@linuxfoundation.org)\n\n**Linux 5.15.227 longterm · EOL**\n\n5.15.227은 5.15.y EOL 최종 longterm으로, VFIO platform/fsl-mc read-only 영역 mmap 상승 방지, TCP Fast Open listener 재시작 NULL 역참조, USB io_edgeport 시리얼 드라이버 UAF·FIFO 손상 수정 등 313건이 백포트됩니다.\n\n영향: 아직 5.15에 머무는 배포는 이번 태그가 사실상 마지막 공식 수정 묶음에 가깝기 때문에 보안 SLA를 상위 LTS 이전이나 벤더 지원으로 옮겨야 합니다. 313건 전체의 보안 영향 분류는 changelog 상위 항목만 확인했습니다.\n\n> Note, this is the LAST 5.15.y kernel release to happen.  After this, it is end-of-life.\n\n[원문 확인](https://lore.kernel.org/r/20261126144006.732901931@linuxfoundation.org)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**Linux 6.18.70 longterm**\n\n2026-12-20 Linux 6.18.70 longterm은 sk_filter_reason()이 사유를 값으로 반환하도록 바꾼 커밋과 tun 디바이스에 소켓 필터를 유지하던 변경을 문제 보고에 따라 각각 revert하는 2건으로 구성됩니다.\n\n영향: 보고된 회귀로 필터·tun 동작이 깨진 배포는 이번 패치로 즉시 원복되므로 VPN/tun 및 BPF 소켓 필터 운영자는 6.18.y 패치 레벨을 확인해야 합니다. Athanasius 보고의 구체적 재현·사용자 공간 증상은 lore 스레드를 아직 열지 않았습니다.\n\n> It is reported to cause problems, so revert it.\n\n[원문 확인](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.70)\n\n**accel/amdxdna: Fix GEM lookup use-after-free in aie2_config_cu()**\n\naie2_config_cu()가 비동기 재시작·resume 경로에서 client->filp의 object_idr가 drm_file_free()와 경쟁하며 파괴된 뒤 drm_gem_object_lookup()을 호출할 수 있는 UAF를 수정합니다; CU BO 주소는 aie2_hwctx_cu_config()에서 동기적으로 해석해 내부 구조에만 보관합니다. Lizhi Hou가 drm-misc-fixes에 적용했다고 답했고 stable@vger.kernel.org에 Cc가 있습니다.\n\n영향: DRM 파일 종료와 스케줄러 타임아웃·resume가 겹치는 AMD XDNA 가속 경로에서 커널 메모리 손상 가능성이 있어, 해당 하드웨어·drm-misc-fixes 소비자는 백포트 적용 여부를 추적해야 합니다. 하드웨어 런타임 재현·CVE 할당 여부는 공개되지 않았고 패치는 Sparse(C=2) 컴파일 검증만 명시했습니다.\n\n> aie2_config_cu() can call drm_gem_object_lookup() on a client->filp whose object_idr is concurrently being destroyed or has already been destroyed, causing a use-after-free.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/b43c180d-5512-b26e-63f6-d8a82c4b0472@amd.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**libceph: define SERVER_OCTOPUS through SERVER_UMBRELLA feature bits**\n\nlibceph EC direct reads v3 시리즈 06/30 패치가 ceph.git과 맞추어 Octopus부터 Umbrella까지 SERVER_* feature bit 정의를 추가하고, bits 31·50·52·53·54의 구 의미를 retire합니다; 아직 광고(advertise)되지는 않습니다.\n\n영향: 향후 Ceph 서버 기능과 협상하는 libceph는 userspace·ceph.git과 동일한 feature bit 레이아웃을 미리 맞춰야 잘못된 기능 협상·호환성 결함을 피할 수 있어, 커널 Ceph 클라이언트 유지보수 담당은 이 선행 정리와 후속 풀 마이그레이션 시리즈를 함께 봐야 합니다. 메인라인·stable 백포트 일정과 개별 패치의 osdmap decode 경계 검사는 시리즈 후반까지 전체 리뷰가 필요합니다.\n\n> Mirror ceph.git: add the server feature bits from Octopus through Umbrella and retire the old meanings of bits 31, 50, 52, 53 and 54, as ceph.git did.  None of these bits is advertised yet.\n\n[원문 확인](https://lore.kernel.org/linux-hardening/20261222-libceph-ec-direct-reads-pool-migration-v3-6-a0d2eba46bc1@uk.ibm.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ChangeLog-7.3.10",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.10",
+      "note": "changelog"
+    },
+    {
+      "title": "5.10.276 EOL 공지",
+      "url": "https://lore.kernel.org/r/20261126143605.076581697@linuxfoundation.org",
+      "note": "thread"
+    },
+    {
+      "title": "ChangeLog-5.10.276",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.10.276",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-5.15.227",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.15.227",
+      "note": "changelog"
+    },
+    {
+      "title": "5.15.y EOL 공지",
+      "url": "https://lore.kernel.org/r/20261126144006.732901931@linuxfoundation.org",
+      "note": "thread"
+    },
+    {
+      "title": "libceph EC direct reads v3-6 feature bits",
+      "url": "https://lore.kernel.org/linux-hardening/20261222-libceph-ec-direct-reads-pool-migration-v3-6-a0d2eba46bc1@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "libceph EC direct reads v3-0 pool migration",
+      "url": "https://lore.kernel.org/linux-hardening/20261222-libceph-ec-direct-reads-pool-migration-v3-0-a0d2eba46bc1@uk.ibm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "ChangeLog-6.18.70",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.70",
+      "note": "changelog"
+    },
+    {
+      "title": "amdxdna aie2_config_cu UAF",
+      "url": "https://lore.kernel.org/linux-hardening/b43c180d-5512-b26e-63f6-d8a82c4b0472@amd.com/",
+      "note": "thread"
+    },
+    {
+      "title": "amdxdna drm-misc-fixes 적용",
+      "url": "https://lore.kernel.org/linux-hardening/e8d7acdc-4964-d17a-7fa5-ba1258f44311@amd.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-22T18:19:27.236Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
