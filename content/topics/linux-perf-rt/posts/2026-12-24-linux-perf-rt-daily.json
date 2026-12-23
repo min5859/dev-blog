@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-24-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-24 RCU·BPF데드락 — Perf/RT",
+  "headline": "PREEMPT_RT !SMP에서 RCU defer_qs soft-lockup은 61399e0c54 백포트가 핵심이며, BPF getsockopt·powerpc DEC 회귀도 추적이 필요합니다.",
+  "date": "2026-12-24",
+  "summary": "RCU irq_work 재초기화 레이스 수정이 6.12·6.6·6.1 RT stable 백포트 논의 중이고, hardened usercopy 환경의 bpf_getsockopt 데드락·powerpc deferred hrtimer DEC 회귀 패치가 올라왔습니다. cgroup rstat flush 최적화와 sched_ext용 libarena rbtree v4 재제출도 BPF·관측 스택에 영향을 줍니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF",
+    "성능"
+  ],
+  "highlights": [
+    {
+      "title": "RCU deferred-QS soft-lockup과 stable 백포트",
+      "priority": "상",
+      "impactType": "backport",
+      "affectedAudience": "PREEMPT_RT·RCU·stable-rt 유지보수 및 !SMP RT 배포 담당자",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/40451148-fee7-4c12-bb2c-98fb3396da16@mcst.ru/",
+      "if": "PREEMPT_RT, !SMP, self-IPI 없는 RT 이미지에서 soft-lockup이 의심되면",
+      "do": "61399e0c54(defer_qs_iw를 CPU setup에서 한 번만 init) 포함 여부와 b41642c87716 전면 revert 필요성을 스레드 기준으로 대조하세요.",
+      "verify": "Steve Rostedt 답장과 Pavel 정정 메일 원문에서 대상 브랜치(6.12 mainline stable·6.6·6.1 RT)를 확인하세요."
+    },
+    {
+      "title": "bpf_getsockopt hardened usercopy 데드락",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "bpf_getsockopt·sockopt helper·네트워크 BPF 프로그램 작성·검증 담당자",
+      "verifyLink": "https://lore.kernel.org/bpf/20261223170648.1178799-1-alexei.starovoitov@gmail.com/",
+      "if": "CONFIG_HARDENED_USERCOPY와 IPv4/IPv6 sockopt_t 전환 이후 네트워크 BPF에서 getsockopt helper를 쓰면",
+      "do": "__bpf_getsockopt()에 pagefault_disable/enable이 들어간 패치 머지 전까지 동작·부하 테스트에서 softirq 경로를 점검하세요.",
+      "verify": "스레드에서 find_vmap_area 잠금과 pagefault_disable 패치 인용을 원문으로 대조하세요."
+    },
+    {
+      "title": "powerpc DEC 음수와 nested 0x900 트랩",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "powerpc Book3S·PREEMPT_RT·hrtimer deferred rearm 담당자",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261223120708.1426612-3-mkchauras@gmail.com/",
+      "if": "CONFIG_HRTIMER_REARM_DEFERRED에서 hrtick 등이 softirq 없이 resched만 하는 워크로드를 RT로 돌리면",
+      "do": "timer_interrupt 만료 경로의 set_dec_positive() 추가 패치와 rseq critical section 선점 이슈 설명을 추적하세요.",
+      "verify": "deferred rearm 후 local_irq_enable과 spurious nested decrementer trap 시나리오 인용을 원문에서 확인하세요."
+    },
+    {
+      "title": "css_rstat_flush 락 경합 완화",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "cgroup rstat·bpf_rstat_flush·컨테이너 관측 스택 담당자",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/20261223165031.435143-1-zhouchuyi@bytedance.com/raw",
+      "if": "다수 cgroup·고CPU에서 cpu.stat 폴링이나 below 등 BPF rstat collector가 병목이면",
+      "do": "v3의 per-CPU backlog·빈 CPU 스킵과 bpf_rstat_flush의 rstat_base_lock 호출 방식 변경이 cgrp->bstat 직접 읽기 전제를 유지하는지 검토하세요.",
+      "verify": "240 CPU flush 루프의 rstat_base_lock 횟수 주장과 벤치 수치 인용을 원문에서 확인하되, 머지 후 수치 변동 가능성을 염두에 두세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**[REGRESSION] RCU deferred-QS soft-lockup on PREEMPT_RT !SMP without self-IPI after b41642c87716**\n\nPavel은 PREEMPT_RT !SMP·self-IPI 없는 환경 soft-lockup 원인을 defer_qs_iw 재초기화 레이스로 정정했고, 수정은 61399e0c54(한 번만 init)이며 b41642c87716 전면 revert는 불필요하다고 밝혔습니다. Steve Rostedt는 61399e0c54를 6.12 mainline stable·6.6·6.1 RT stable-rt에 백포트해야 한다고 답했습니다.\n\n영향: v6.1.193-rt73에 동기화된 RCU irq_work 변경이 uni-processor RT에서 soft-lockup을 낼 수 있어 stable 사용자는 백포트 경로를 따라가야 합니다.\n\n> 61399e0c54 initializes defer_qs_iw once at CPU setup instead of on every queue attempt\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/40451148-fee7-4c12-bb2c-98fb3396da16@mcst.ru/)\n\n**Steve Rostedt 백포트 안내**\n\n수정이 6.17에 들어갔으므로 6.12 등 이전 라인에도 필요하다는 취지의 답장이 올라왔습니다.\n\n영향: stable-rt 태그에 61399e0c54가 반영되는 시점은 아직 공지되지 않았으므로 배포 전 changelog를 확인해야 합니다.\n\n> Looks like the fix was added in 6.17, which means 6.12 needs it.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261223093656.72b3b854@gandalf.local.home/)"
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**bpf: Fix deadlock in bpf_getsockopt() with hardened usercopy**\n\n__bpf_getsockopt() 경로에 pagefault_disable()/pagefault_enable()를 넣어 softirq에서 copy_to_iter()가 vmapped IRQ 스택에 대해 find_vmap_area()를 호출하지 않도록 합니다.\n\n영향: CONFIG_HARDENED_USERCOPY와 sockopt_t 전환 이후 bpf_getsockopt()가 softirq에서 돌 때 vn->busy.lock 데드락이 날 수 있어 네트워크 BPF·sockopt helper 프로그램 운영 시 머지 전 패치 추적이 필요합니다.\n\n> Its lock is not softirq safe. The cpu deadlocks when the interrupted task holds that lock:\n\n[원문 확인](https://lore.kernel.org/bpf/20261223170648.1178799-1-alexei.starovoitov@gmail.com/)\n\n**powerpc/time: Keep decrementer positive across deferred hrtimer rearm**\n\nCONFIG_HRTIMER_REARM_DEFERRED에서 timer_interrupt() 만료 경로가 clockevent 핸들러 전에 set_dec_positive()로 SPRN_DEC를 양수로 써, 음수 decrementer가 IRQ 재활성화 시 중첩 0x900 트랩을 유발하지 않게 합니다.\n\n영향: hrtick 등이 softirq 없이 resched만 하면 deferred rearm 동안 DEC가 음수로 남아 이중 타이머 예외·rseq 슬라이스 연장 실패가 나며 powerpc PREEMPT_RT·hrtimer 추적 독자에게 성능·정확성 회귀 신호입니다.\n\n> local_irq_enable()                 (MSR[EE]=1 with SPRN_DEC < 0)\n    <hardirq 0x900>                    spurious nested decrementer trap\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261223120708.1426612-3-mkchauras@gmail.com/)\n\n**net: gro: do not inflate truesize of socket-owned skbs**\n\nSashiko AI 리뷰는 이미 머지 제출된 GRO 패치의 new_truesize > skb->truesize 가드가, new_truesize가 skb->truesize에 닿기만 해도 delta_truesize < len으로 p->truesize를 과소 계상할 수 있다고 지적합니다(신뢰도 medium).\n\n영향: 어제 논의된 socket-owned skb GRO 수정의 후속 검토로, veth/XDP·GRO 경로에서 수신측 sk_rmem_alloc 회계가 여전히 깨질 여지가 있어 유지보수자가 추가 merge 조건 수용 여부를 봐야 합니다.\n\n> Can this check still allow delta_truesize to be smaller than len?\n\n[원문 확인](https://lore.kernel.org/bpf/sashiko-outbox-286533@kernel.org/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**selftests/bpf: libarena: Add ordered-walk and lockless-peek support to the rbtree**\n\nsched_ext용 libarena rbtree v4가 동일 vtime 키 FIFO, rb_next() 순회, leftmost·노드 수 캐시와 lockless peek API(rb_first_lockless 등)를 selftest와 함께 bpf-next에 재제출합니다. v4는 bpf-next 리베이스만이며 코드 변경은 없습니다.\n\n영향: sched_ext 스케줄러가 vtime 정렬 DSQ 대신 libarena rbtree 큐를 쓰려면 scx_bpf_dsq_peek()와 유사한 lockless 헤드 엿보기가 필요합니다. sched-ext 본체 머지 일정은 이 커버 레터만으로는 확인하지 못했습니다.\n\n> Serve equal keys in insertion order, as vtime-ordered DSQs do (1/3).\n\n[원문 확인](https://lore.kernel.org/bpf/20261223150506.447388-1-changwoo@igalia.com/)\n\n**cgroup/rstat: Reduce lock contention in css_rstat_flush()**\n\ncss_rstat_flush() v3은 per-CPU backlog 잠금·빈 CPU 스킵·per-CPU flush list로 cpu.stat 등 읽기 시 rstat_base_lock 스캔 비용을 줄이고, bpf_rstat_flush()는 기존 rstat_base_lock 아래 호출해 별도 BPF 락을 제거합니다.\n\n영향: 대규모 CPU·다수 cgroup에서 cpu.stat 폴링이 관측 에이전트 병목이 되며, below 등 BPF rstat collector가 cgrp->bstat를 직접 읽는 전제를 유지하는지가 관심사입니다. cgroup/for-next 머지·리뷰 반영 이후 벤치 수치가 바뀔 수 있습니다.\n\n> reading its cpu.stat still takes rstat_base_lock 240 times in the flush loop\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261223165031.435143-1-zhouchuyi@bytedance.com/raw)\n\n**net: stmmac: bound XDP TX buffers to the descriptor length limits**\n\nLorenzo Bianconi는 netdev-bot이 요구한 메타데이터로, XDP TX 디스크립터 길이 한도 이슈는 sashiko가 지적했으나 아직 런타임 재현은 못 했고 Qualcomm rb3-gen2에서 패치를 테스트했다고 답했습니다(신뢰도 medium).\n\n영향: stmmac XDP multi-buff·bpf_xdp_adjust_tail() 조합에서 TDES 길이 필드 오버플로우는 잘못된 TX DMA를 일으킬 수 있습니다. 패치 시리즈의 netdev 트리 머지 여부는 이 답장만으로는 확인하지 못했습니다.\n\n> This is a theoretical issue, I have not been able to reproduce it\n\n[원문 확인](https://lore.kernel.org/bpf/ayvv3BS5IHt0xQ9w@lore-desk/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "bpf: Fix deadlock in bpf_getsockopt() with hardened usercopy",
+      "url": "https://lore.kernel.org/bpf/20261223170648.1178799-1-alexei.starovoitov@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "selftests/bpf: libarena rbtree ordered-walk and lockless-peek",
+      "url": "https://lore.kernel.org/bpf/20261223150506.447388-1-changwoo@igalia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "cgroup/rstat: Reduce lock contention in css_rstat_flush()",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261223165031.435143-1-zhouchuyi@bytedance.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "powerpc/time: Keep decrementer positive across deferred hrtimer rearm",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261223120708.1426612-3-mkchauras@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RCU deferred-QS soft-lockup — Pavel analysis",
+      "url": "https://lore.kernel.org/linux-rt-devel/40451148-fee7-4c12-bb2c-98fb3396da16@mcst.ru/",
+      "note": "thread"
+    },
+    {
+      "title": "RCU fix backport to 6.12 stable — Steve Rostedt",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261223093656.72b3b854@gandalf.local.home/",
+      "note": "thread"
+    },
+    {
+      "title": "net: gro socket-owned skbs truesize review",
+      "url": "https://lore.kernel.org/bpf/sashiko-outbox-286533@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "net: stmmac XDP TX descriptor length bounds",
+      "url": "https://lore.kernel.org/bpf/ayvv3BS5IHt0xQ9w@lore-desk/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-23T18:32:38.971Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

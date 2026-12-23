@@ -1,0 +1,116 @@
+{
+  "id": "2026-12-24-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-24 RK3588·K3 DT — 아키텍처·플랫폼",
+  "headline": "Cool Pi CM5 RK806 전원 종료 DT, RK3588 PMU0 GRF UMS 바인딩, RV64 BPF JIT 회귀 수정, SpaceMIT K3 IMSIC용 ACLINT reserved 처리가 논의됐습니다.",
+  "date": "2026-12-24",
+  "summary": "Rockchip RK3588 쪽에서는 Cool Pi CM5 poweroff와 부트 모드 DT 바인딩이 보강됐고, RISC-V/arch 공통으로 BPF JIT kfunc 인자 회귀가 수정됐습니다. SpaceMIT K3는 IMSIC 단일 IPI 경로를 위한 ACLINT DT 정책이 리뷰 중입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "arm64",
+    "riscv64",
+    "devicetree"
+  ],
+  "highlights": [
+    {
+      "title": "Cool Pi CM5 RK806 system-power-controller",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "arm64 Rockchip RK3588/Cool Pi CM5 플랫폼·PMIC DT 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/tencent_FCD6A53367FED165354B496CE9885D380D05@qq.com/",
+      "if": "Cool Pi CM5에서 배터리 단독 poweroff 시 재부팅만 되는 증상을 재현한다면",
+      "do": "rk3588-coolpi-cm5.dtsi RK806 노드에 system-power-controller 추가 여부를 DT에서 확인하고 bring-up에 반영하세요",
+      "verify": "오버레이 적용 후 poweroff가 전원을 끄고 유지되는지 하드웨어로 검증하세요"
+    },
+    {
+      "title": "RK3588 PMU0 GRF·BOOT_UMS 바인딩",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "arm64 Rockchip DT·devicetree bindings 유지보수 담당",
+      "verifyLink": "https://patch.msgid.link/linux-arm-kernel/tencent_E35C5AB2C2C4E68E1A852560293A9DE6B509@qq.com",
+      "if": "RK3588 보드에서 warm reboot 후 부트 모드·reboot ums 경로를 DT로 맞춰야 한다면",
+      "do": "rockchip,rk3588-pmu0-grf 호환과 BOOT_UMS(0x5242c30c)·mode-ums를 grf.yaml 변경안과 대조해 적용하세요",
+      "verify": "PMU0_GRF_OS_REG0(offset 0x80)와 U-Boot BOOT_UMS 정의가 패치 설명과 일치하는지 원문 스레드를 확인하세요"
+    },
+    {
+      "title": "RV64·LoongArch BPF JIT kfunc 인자 회귀",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "riscv64·LoongArch BPF JIT 및 bpf selftest 유지보수 담당",
+      "verifyLink": "https://lore-kernel.gnuweeb.org/bpf/20261223054712.3047320-2-li.richking@gmail.com/T/",
+      "if": "riscv64에서 bpf_strchr 계열 selftest가 high-bit 문자에서 실패한다면",
+      "do": "1·2바이트 unsigned kfunc zero-extend 수정과 bpf_strrchr() char 처리 패치가 포함된 트리인지 확인하세요",
+      "verify": "QEMU riscv64에서 bpf_strchr()/bpf_strchrnul()/bpf_strnchr() selftest가 18/18인지 CI 또는 로컬 selftest로 재현하세요"
+    },
+    {
+      "title": "SpaceMIT K3 ACLINT SSWI·MSWI reserved",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "riscv64 SpaceMIT K3·OpenSBI·AIA/IMSIC DT 담당",
+      "verifyLink": "https://patchew.org/linux/20261220-k3-dts-sswi-disable-v2-1-cbae055bbde6@oss.qualcomm.com/",
+      "if": "K3에서 IMSIC와 ACLINT SSWI probe 충돌로 muxed IPI 생성이 실패한다면",
+      "do": "k3.dtsi에서 aclint_sswi·aclint_mswi에 status = \"reserved\"를 쓰는 v2안과 OpenSBI probe 규칙을 함께 검토하세요",
+      "verify": "irq_aclint_sswi: unable to create muxed IPIs 로그가 사라지고 IMSIC만 IPI 장치로 남는지 부팅 로그를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**bpf: Fix bpf_strrchr() char handling and RV64/LoongArch64 narrow unsigned kfunc args**\n\nRV64·LoongArch64 BPF JIT가 1·2바이트 unsigned kfunc 인자를 zero-extend하지 않던 문제를 고친 뒤 bpf_strrchr()의 두 번째 인자를 char로 맞추고 0x80 이상 바이트 selftest를 켠다.\n\n영향: RISC-V에서 bpf_strchr 계열 kfunc와 string selftest가 high-bit 문자에서 조용히 실패하던 JIT/ABI 불일치를 바로잡아, riscv64 BPF JIT 사용자와 CI selftest 담당자가 동일 ABI 가정을 공유해야 한다.\n\n> Both BPF JITs skipped unsigned 1-byte and 2-byte kfunc arguments, leaving sign-extended upper bits in the argument register\n\n> bpf_strchr(), bpf_strchrnul(), bpf_strnchr()    6/18     18/18\n\n> For a string with 0xe9 at index 2 and 5, bpf_strchr(s, '\\xe9') returns 2, but bpf_strrchr(s, '\\xe9') gets c = 0xffffffe9\n\n[원문 확인](https://lore-kernel.gnuweeb.org/bpf/20261223054712.3047320-2-li.richking@gmail.com/T/)\n\n시리즈 머지 전 bpf-next/linux-next 충돌 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**arm64: dts: rockchip: Mark RK806 as system-power-controller on Cool Pi CM5**\n\nrk3588-coolpi-cm5.dtsi의 RK806 PMIC 노드에 system-power-controller를 추가해 rk8xx-core가 RK806 DEV_OFF 기반 power-off 핸들러를 등록하도록 한다.\n\n영향: Cool Pi CM5에서 배터리 단독 poweroff 시 PSCI 폴백으로 재부팅만 되던 증상을 막아, Rockchip RK3588 노트북·SoM bring-up에서 소프트웨어 종료 동작을 검증할 때 DT 한 줄이 결정적이다.\n\n> Without this property, drivers/mfd/rk8xx-core.c does not register the rk808_power_off handler (RK806_SYS_CFG3 DEV_OFF).\n\n> With system-power-controller applied via equivalent DT overlay: running poweroff cleanly powered the laptop off and kept it off\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/tencent_FCD6A53367FED165354B496CE9885D380D05@qq.com/)\n\n업스트림 머지 시점 및 Cool Pi CM5 EVB 보드의 실기 검증 여부는 확인이 필요합니다.\n\n**dt-bindings: soc: rockchip: grf: add RK3588 PMU0 GRF and UMS**\n\nrockchip,rk3588-pmu0-grf 호환을 grf.yaml에 추가하고 BOOT_UMS(0x5242c30c)와 reboot-mode의 mode-ums를 허용해 RK3588 PMU0 GRF 부트 스크래치 레지스터·UMS 리커버리 모드를 DT로 표현할 수 있게 한다.\n\n영향: warm reboot 후 BootROM/U-Boot가 쓰는 부트 모드 레지스터와 Linux reboot ums 경로를 RK3588 보드 DT에서 정식 바인딩으로 맞출 수 있어 Rockchip 플랫폼 펌웨어·커널 재부팅 정책을 함께 설계하는 데 필요하다.\n\n> hosts the persistent boot-mode scratch register (PMU0_GRF_OS_REG0 at offset 0x80) used across warm reboots by the BootROM and U-Boot.\n\n> Upstream U-Boot already defines BOOT_UMS with the same value ... to enter USB Mass Storage recovery mode on \"reboot ums\".\n\n[원문 확인](https://patch.msgid.link/linux-arm-kernel/tencent_E35C5AB2C2C4E68E1A852560293A9DE6B509@qq.com)\n\nCool Pi CM5 시리즈 2/2 DT 패치와의 통합 머지 순서는 확인이 필요합니다.\n\n**riscv: dts: spacemit: k3: Mark the ACLINT SSWI and MSWI nodes as reserved**\n\nSpaceMIT K3 k3.dtsi에서 aclint_sswi·aclint_mswi에 status = \"reserved\"를 넣어 IMSIC만 IPI 제공 장치로 남기고, IMSIC와 ACLINT SSWI 동시 probe 실패를 피한다.\n\n영향: K3는 DT 노드 순서에 따라 IMSIC와 ACLINT SSWI 중 하나만 살아남는 구조라, RISC-V AIA bring-up에서는 reserved/disabled/disable 중 어떤 DT 정책이 맞는지 합의가 필요하다.\n\n> irq_aclint_sswi: unable to create muxed IPIs\n\n> Mark the SSWI and MSWI nodes as reserved, so that the IMSIC is the IPI device in both modes.\n\n[원문 확인](https://patchew.org/linux/20261220-k3-dts-sswi-disable-v2-1-cbae055bbde6@oss.qualcomm.com/)\n\n최종 DT는 reserved·disabled·노드 삭제 중 무엇으로 합의되는지, OpenSBI가 런타임에 S-mode 접근 가능 여부를 판단해 fixup해야 한다는 Han Gao 제안의 후속은 확인이 필요합니다. 리뷰 스레드에서는 disabled 표기나 노드 제거 제안, OpenSBI가 status가 없거나 okay/ok일 때만 probe한다는 설명도 오갔습니다.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/aytqZxf5k7F14546@inochi.infowork/)"
+    },
+    {
+      "heading": "기타",
+      "body": "수집에서 제외된 후보: stmmac XGMAC 레지스터 레이아웃 패치는 netdev 드라이버 영역이며 upstream에 dw25gmac.c가 없다는 리뷰로 적용되지 않는다고 지적됐습니다. CAST CAN JH7110 시리즈 논의는 linux-can 드라이버 Q&A 성격으로 아키텍처/플랫폼 DT·CPU 변경 범위 밖으로 분류됐습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Cool Pi CM5 RK806 system-power-controller (linux-arm-kernel)",
+      "url": "https://lore.kernel.org/linux-arm-kernel/tencent_FCD6A53367FED165354B496CE9885D380D05@qq.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RK3588 PMU0 GRF and UMS bindings",
+      "url": "https://patch.msgid.link/linux-arm-kernel/tencent_E35C5AB2C2C4E68E1A852560293A9DE6B509@qq.com",
+      "note": "thread"
+    },
+    {
+      "title": "BPF JIT kfunc args and bpf_strrchr fix",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261223054712.3047320-2-li.richking@gmail.com/T/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf_strrchr high-bit selftest discussion",
+      "url": "https://lore.kernel.org/r/20261221065554.10647-1-li.richking@gmail.com",
+      "note": "thread"
+    },
+    {
+      "title": "SpaceMIT K3 ACLINT reserved v2",
+      "url": "https://patchew.org/linux/20261220-k3-dts-sswi-disable-v2-1-cbae055bbde6@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "K3 ACLINT status review (linux-riscv)",
+      "url": "https://lore.kernel.org/linux-riscv/aytqZxf5k7F14546@inochi.infowork/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-23T18:36:07.046Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

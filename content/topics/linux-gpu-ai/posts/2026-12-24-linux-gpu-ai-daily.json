@@ -1,0 +1,118 @@
+{
+  "id": "2026-12-24-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-24 CoCo dma-buf 제로화 — GPU·AI 렌즈",
+  "headline": "system_cc_shared 힙에서 복호화 뒤 DRAM 제로화 누락을 막는 dma-buf v2와 drm-bridge 신규·수정 패치가 dri-devel에 올라왔습니다.",
+  "date": "2026-12-24",
+  "summary": "Ying Xiao v2는 set_memory_decrypted() 직후 memset으로 페이지를 다시 0으로 채워 CoCo 게스트 dma-buf 공유 메모리의 기밀성 가정을 복구합니다. 같은 날 LT9611C·THC63LVD827 브리지 시리즈와 dw-hdmi-qp 버스 포맷 전파 v2도 리뷰가 이어지고 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "dma-buf system_cc_shared 복호화 후 제로화",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "dma-buf system heap·CoCo(system_cc_shared) 통합 및 arm64 pKVM/s390 게스트 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/",
+      "if": "GPU·미디어 스택이 system_cc_shared dma-buf 힙을 쓰는 CoCo 게스트를 다룬다면",
+      "do": "v2 패치의 memset·__GFP_ZERO 유지 변경과 Fixes 78b30c50a7ac 맥락을 스레드에서 확인하세요",
+      "verify": "dri-devel 원문 스레드와 78b30c50a7ac 커밋에서 힙 도입 배경을 대조해 보세요"
+    },
+    {
+      "title": "Lontium LT9611C MIPI DSI→HDMI v21",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/bridge·MIPI DSI/HDMI bring-up 및 Lontium LT9611 계열 DT 작성 담당",
+      "verifyLink": "https://lore.kernel.org/all/20261223-lt9611c-v7-v21-0-b0af163803fd@oss.qualcomm.com/",
+      "if": "Qualcomm·Lontium 보드에서 LT9611C/EX/UXD 브리지를 mainline 후보로 추적 중이라면",
+      "do": "firmware_upload_register 경로·변형별 포트 수·HDMI 2.0 광고 제거 diff를 커버 메일에서 따라가세요",
+      "verify": "바인딩 제목·포트 수 nit과 linux-firmware 합의 여부는 스레드 최신 응답으로 확인하세요"
+    },
+    {
+      "title": "THC63LVD827 LVDS 브리지 v3",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/bridge·NXP i.MX Colibri/Toradex LVDS 디스플레이 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261223164437.382072-1-francesco@dolcini.it/",
+      "if": "Colibri iMX6ULL/iMX7에서 Toradex 10인치 LVDS 스택을 묶는 중이라면",
+      "do": "v3 regulator teardown 수정과 Sashiko가 제기한 unbind·bus flag·듀얼링크 DT 지적을 함께 검토하세요",
+      "verify": "드라이버 스레드와 Sashiko 리뷰 메일에서 UAF·atomic_check 논의가 반영됐는지 보세요"
+    },
+    {
+      "title": "dw-hdmi-qp 입력 버스 포맷 전파",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "drm/bridge synopsys dw-hdmi-qp·Rockchip/embedded HDMI 체인 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261201-dw-hdmi-qp-bridge_attach-v2-1-a00c3e230898@gmail.com/",
+      "if": "dw-hdmi-qp 뒤에 추가 bridge가 이어지는 Rockchip류 HDMI 체인을 디버깅한다면",
+      "do": "atomic_get_input_bus_fmts에 drm_atomic_helper_bridge_propagate_bus_fmt 등록 diff를 확인하세요",
+      "verify": "MEDIA_BUS_FMT_FIXED 관련 Nicolas 질문에 대한 제출자 답변이 올라왔는지 스레드를 다시 보세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**dma-buf: heaps: system: zero pages after set_memory_decrypted()**\n\nYing Xiao v2 패치가 system_cc_shared 힙에서 set_memory_decrypted() 직후 memset()으로 페이지를 다시 0으로 채우고, alloc 쪽에서 __GFP_ZERO를 유지해 암호화 비트가 남은 direct map에서의 제로화·복호화 순서 문제를 고칩니다.\n\n영향: CoCo 게스트의 dma-buf 공유 메모리가 ‘0으로 초기화된 버퍼’로 보이지만 DRAM에는 암호문이 남을 수 있어, GPU/미디어 스택이 system_cc_shared를 쓰는 경우 호스트·장치 가시성과 기밀성 가정이 깨집니다.\n\n> leaving ciphertext in DRAM on confidential computing (CoCo) guests instead of plaintext zeros.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/)\n\n> memset((void *)addr, 0, (size_t)nr_pages << PAGE_SHIFT);\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/)\n\n관련: system_cc_shared 힙 추가 커밋 Fixes 78b30c50a7ac — Add a new \"system_cc_shared\" dma-buf heap to allow userspace to allocate shared (decrypted) memory\n\n[원문 확인](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=78b30c50a7ac9b8fbec678d71f81dec80bf8eed6)\n\nv2는 v1의 Reviewed-by/Acked-by를 allocation 변경 때문에 떼었으며, dri-devel에서 v2 이후 리뷰 응답·머지 여부는 이 스레드만으로는 확인하지 못했습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Add Lontium LT9611C(EX/UXD) MIPI DSI to HDMI driver**\n\nMohit Dsor v21(2패치)가 Lontium LT9611C/EX/UXD용 DT 바인딩 확장과 lontium-lt9611c.c DRM 브리지 드라이버(~1500줄)를 제출하며, v21에서 펌웨어 업로드를 firmware_upload_register() 표준 경로로 바꾸고 HDMI 2.0 버전 광고를 제거합니다.\n\n영향: Qualcomm·Lontium 보드의 MIPI DSI→HDMI 브리지 지원이 mainline 후보로 올라오면서, 펌웨어 ABI·EDID/HPD·듀얼 DSI 변형별 DT 규칙이 drm-bridge 생태계에 합쳐지므로 embedded display 담당자는 리뷰 중인 uAPI·DT 제약을 따라가야 합니다.\n\n> LT9611C: supports 1-port mipi dsi to hdmi 1.4\n\n[원문 확인](https://lore.kernel.org/all/20261223-lt9611c-v7-v21-0-b0af163803fd@oss.qualcomm.com/)\n\n> Firmware upgrade now uses the standard kernel interface at /sys/class/firmware/lt9611c-firmware/.\n\n[원문 확인](https://lore.kernel.org/all/20261223-lt9611c-v7-v21-0-b0af163803fd@oss.qualcomm.com/)\n\n> advertising HDMI_VERSION_2_0 is incorrect and causes drm_bridge_connector_init() to fail.\n\n[원문 확인](https://lore.kernel.org/all/20261223-lt9611c-v7-v21-0-b0af163803fd@oss.qualcomm.com/)\n\nSashiko는 바인딩 제목이 1-port LT9611C를 2-port로 설명할 수 있다고 지적했고, mainline 머지·linux-firmware 파일명 합의 상태는 이 커버 메일만으로는 확인하지 못했습니다.\n\n**drm/bridge: Add Thine THC63LVD827 LVDS encoder and 10inch LVDS panel on Colibri iMX7**\n\nFrancesco Dolcini v3(4패치)가 THine THC63LVD827 DPI→LVDS 브리지 드라이버·DT 바인딩을 추가하고 Toradex 10\" LVDS 패널용 Colibri iMX6ULL/iMX7 Iris v2 DT overlay를 제출합니다.\n\n영향: i.MX Colibri 보드에서 LVDS 패널 스택이 drm-bridge + regulator/GPIO 전원 순서로 묶이므로, Toradex/NXP display 담당자는 새 브리지의 atomic bus flag·전원/teardown 경로 리뷰 포인트를 확인해야 합니다.\n\n> uses it to add DT overlays to enable the Toradex 10inch LVDS panel on Colibri iMX6ULL / iMX7\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261223164437.382072-1-francesco@dolcini.it/)\n\n> do not disable the regulators in atomic_post_disable when atomic_pre_enable failed to enable them\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261223164437.382072-1-francesco@dolcini.it/)\n\n> Can unbinding the platform device while the bridge is attached cause a use-after-free on thc63lvd827->supplies\n\n[원문 확인](https://lore.kernel.org/dri-devel/sashiko-outbox-286440@kernel.org/)\n\natomic_check·regulator·듀얼링크 port@2 DT 관련 추가 지적과 드라이버 단일링크 한계는 스레드에서 아직 정리 여부를 확인해야 합니다.\n\n**drm/bridge: synopsys: dw-hdmi-qp: Propagate the bus format to the bridge input**\n\nJoachim Eastwood v2 패치가 dw-hdmi-qp bridge에 atomic_get_input_bus_fmts로 drm_atomic_helper_bridge_propagate_bus_fmt를 등록해 협상된 미디어 버스 포맷을 bridge 입력 쪽에도 전파합니다.\n\n영향: dw-hdmi-qp 뒤에 또 다른 bridge가 이어지는 Rockchip 등 스택에서 atomic helper가 입력 포맷을 읽을 때, 이 한 줄이 없으면 포맷 전파가 끊겨 modeset·커넥터 초기화 경로 디버깅이 어려워질 수 있습니다.\n\n> Propagate the output format to the input, so the negotiated format is available no matter what follows the bridge.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261201-dw-hdmi-qp-bridge_attach-v2-1-a00c3e230898@gmail.com/)\n\n> .atomic_get_input_bus_fmts = drm_atomic_helper_bridge_propagate_bus_fmt,\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261201-dw-hdmi-qp-bridge_attach-v2-1-a00c3e230898@gmail.com/)\n\n> Why? Wouldn't the MEDIA_BUS_FMT_FIXED case already handle this case?\n\n[원문 확인](https://lore.kernel.org/dri-devel/t2Q4iuKtTVe_1xb2exldCg@collabora.com/)\n\n리뷰 스레드에 제출자의 MEDIA_BUS_FMT_FIXED 대비 정당화 답변이 아직 없어 머지 전 설득 여부는 불명하며, 중간 bridge 배치에서 실제로 깨지던 버그 사례는 이 메일만으로는 인용되지 않았습니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "dma-buf: heaps: system: zero pages after set_memory_decrypted()",
+      "url": "https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Add system_cc_shared dma-buf heap (78b30c50a7ac)",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=78b30c50a7ac9b8fbec678d71f81dec80bf8eed6",
+      "note": "commit"
+    },
+    {
+      "title": "Add Lontium LT9611C(EX/UXD) MIPI DSI to HDMI driver v21",
+      "url": "https://lore.kernel.org/all/20261223-lt9611c-v7-v21-0-b0af163803fd@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/bridge: Add Thine THC63LVD827 LVDS encoder v3",
+      "url": "https://lore.kernel.org/dri-devel/20261223164437.382072-1-francesco@dolcini.it/",
+      "note": "thread"
+    },
+    {
+      "title": "Review: THC63LVD827 unbind UAF concern",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-286440@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "dw-hdmi-qp: Propagate the bus format to the bridge input v2",
+      "url": "https://lore.kernel.org/dri-devel/20261201-dw-hdmi-qp-bridge_attach-v2-1-a00c3e230898@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Review: MEDIA_BUS_FMT_FIXED question on dw-hdmi-qp",
+      "url": "https://lore.kernel.org/dri-devel/t2Q4iuKtTVe_1xb2exldCg@collabora.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-23T18:38:53.828Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
