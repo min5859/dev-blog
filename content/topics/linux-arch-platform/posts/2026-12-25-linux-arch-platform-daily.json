@@ -1,0 +1,131 @@
+{
+  "id": "2026-12-25-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-25 RK3288 genpd 회귀 — 아키텍처·플랫폼",
+  "headline": "RK3288 네트워크 Kconfig 회귀 수정과 SDM630 SMMU resume hang 시리즈, RK3588 부트 모드·GenBook DT가 핵심이다.",
+  "date": "2026-12-25",
+  "summary": "Rockchip RK3288에서 DWMAC 활성화 시 PM_GENERIC_DOMAINS가 끌려 들어가던 net 회귀가 1줄 Kconfig 수정으로 정리됐고, Qualcomm SDM630/660는 MMSS SMMU interconnect 바인딩·드라이버 vote가 resume hang 전제다. RK3588 reboot-mode DTS와 Cool Pi GenBook bring-up, vTPM proxy 정리, RZ SMARC CAN transceiver DT도 함께 올라왔다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "Rockchip",
+    "Qualcomm",
+    "RISC-V"
+  ],
+  "highlights": [
+    {
+      "title": "RK3288 PCS_XPCS에서 PM_GENERIC_DOMAINS select 제거",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "Rockchip RK3288/RK356x arm/arm64 플랫폼·defconfig 및 netdev-stable net 트리 담당",
+      "verifyLink": "https://lore.kernel.org/netdev/20261224112737.1381154-1-shawn.lin@rock-chips.com/",
+      "if": "32-bit RK3288 defconfig에서 DWMAC·PCS를 켠 뒤 RGA·panfrost 등 power-domains probe가 깨지면",
+      "do": "net 쪽 PM_GENERIC_DOMAINS select 제거 패치 적용 여부를 추적하고 RK3288용 PCS 게이트 net-next 후속을 기다리세요",
+      "verify": "netdev 스레드에서 RK3288 defconfig에 genpd가 끌려 들어간 경로를 원문으로 확인하세요"
+    },
+    {
+      "title": "SDM630 MMSS SMMU interconnect 바인딩 허용",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "Qualcomm SDM630/660 arm64 DTS·IOMMU devicetree bindings 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-1-59eb5f9fc6d7@gmail.com/",
+      "if": "SDM630/660 DTS에 MMSS SMMU NoC 경로를 아직 못 썼다면",
+      "do": "Adreno SMMU를 제외한 qcom,sdm630-smmu-v2 노드에 interconnects를 추가할 수 있는지 바인딩 패치를 선행 적용하세요",
+      "verify": "스레드에서 multimedia NoC bus clock 요구 인용을 읽고 DT 예시와 맞춰보세요"
+    },
+    {
+      "title": "qcom SMMU-v2 resume 시 interconnect vote",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "Qualcomm arm-smmu-qcom·SDM630/660 플랫폼 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-3-59eb5f9fc6d7@gmail.com/",
+      "if": "Moto X4(SDM630) 등에서 system resume 후 hang이 난다면",
+      "do": "icc_init와 runtime resume/suspend 훅이 포함된 드라이버 패치와 바인딩·후속 패치를 한 세트로 백포트 테스트하세요",
+      "verify": "patch 4 없을 때 첫 suspend 후 복귀 실패한다는 시리즈 설명을 원문에서 확인하세요"
+    },
+    {
+      "title": "RK3588 PMU0 GRF syscon-reboot-mode 추가",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "arm64 Rockchip RK3588 DT·펌웨어 연동 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261225-b4-rk3588-reboot-mode-v2-0-0135b767204d@vip.qq.com/",
+      "if": "RK3588 보드에서 warm reboot 후 reboot ums 등 부트 모드가 U-Boot와 어긋나면",
+      "do": "rk3588-base.dtsi의 PMU0 GRF·BOOT_UMS·syscon-reboot-mode v2 시리즈를 기준 DTS로 비교하세요",
+      "verify": "U-Boot CONFIG_ROCKCHIP_BOOT_MODE_REG=0xfd588080 정렬과 warm-reboot 부트 모드 인용을 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: pcs: xpcs: rockchip: fix RK3288 regression from PM_GENERIC_DOMAINS**\n\nPCS_XPCS_ROCKCHIP Kconfig에서 PM_GENERIC_DOMAINS select 한 줄을 제거해 RK3288에서 DWMAC 활성화 시 genpd가 강제로 켜지지 않게 한다. 리뷰에서는 net 쪽 최소 수정만 net에 넣고, RK3288에서 PCS 빌드 자체를 막는 정리는 net-next 후속으로 약속했다.\n\n영향: RK3288은 usable genpd provider가 없어 PM_GENERIC_DOMAINS가 켜지면 RGA·panfrost 등 power-domains 장치 probe가 깨지는데, Rockchip 32-bit 플랫폼 defconfig·모듈리스 빌드 담당자가 네트워크 Kconfig 변경의 부작용을 추적해야 한다. ROCKCHIP_PM_DOMAINS의 HAVE_ARM_SMCCC_DISCOVERY 의존 완화가 RK3288 genpd 복구에 충분한지는 확인이 필요하다.\n\n> enabling DWMAC on 32-bit RK3288 turns on PM_GENERIC_DOMAINS and PM_GENERIC_DOMAINS_OF.\n\n[원문 확인](https://lore.kernel.org/netdev/20261224112737.1381154-1-shawn.lin@rock-chips.com/)\n\n---\n\n**tpm: vtpm_proxy: vTPM proxy driver refurbishment**\n\nv4 10패치로 vtpm_proxy의 state 비트·EFAULT 재시도·O_NONBLOCK·epoll·workqueue·응답 대기 버그를 고치고, RISC-V machine-mode TPM·x86 IMA용 RFC로 부팅 초기 tpm0 등록을 제안한다.\n\n영향: OpenSBI-hosted TPM과 PMP로 커널 접근을 막는 RISC-V bring-up에서 userspace vTPM proxy 안정성이 필요하고, 동시에 범용 TPM/EFI 경로 regression fix이다. RFC 패치 08–10의 upstream 수용 가능성과 non-x86 영향은 아직 단정하기 어렵다.\n\n> The first part contains only fixes to functional and performance regressions.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/lkml/20261224122500.2024904-10-jarkko@kernel.org/t/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**dt-bindings: iommu: arm,smmu: Allow interconnects on non-Adreno SDM630 SMMUs**\n\narm,smmu.yaml에서 qcom,sdm630-smmu-v2/qcom,smmu-v2 호환 노드에 interconnects 속성을 Adreno SMMU-500과 분리해 허용한다.\n\n영향: SDM630/660 MMSS SMMU가 multimedia NoC 뒤에 있어 DT에 경로를 써야 드라이버가 NoC bus clock을 요청할 수 있고, Qualcomm ARM64 DT·바인딩 담당은 resume hang 수정 시리즈의 전제 패치다. SMMU interconnect fix와의 머지 순서는 확인이 필요하다.\n\n> Allow the interconnects property on SDM630's SMMUs, except on the Adreno one, to describe that path.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-1-59eb5f9fc6d7@gmail.com/)\n\n---\n\n**iommu/arm-smmu-qcom: Vote for the interconnect path of SMMU-v2**\n\nqcom SMMU-v2 impl에 icc_init와 runtime resume/suspend 훅을 연결해 Adreno가 아닌 SMMU-v2가 resume 시 interconnect path에 vote한다.\n\n영향: Moto X4(SDM630)에서 MMSS SMMU clock 재활성화 시 NoC vote 없으면 resume hang이 나며, mainline interconnect가 boot vote를 놓을 때 consumer 쪽 fix가 필요하다. mainline SDM660 interconnect가 boot vote를 유지하는 동안 hang이 가려져 있을 수 있다.\n\n> a Motorola Moto X4 (SDM630) hangs in system resume when the SMMU's clocks are enabled again.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-3-59eb5f9fc6d7@gmail.com/)\n\n---\n\n**arm64: dts: rockchip: Add PMU0 GRF and reboot-mode for RK3588**\n\nv2 3패치 시리즈로 rk3588 PMU0 GRF syscon(0xfd588000), BOOT_UMS 상수, rk3588-base.dtsi의 syscon-reboot-mode를 추가해 upstream U-Boot CONFIG_ROCKCHIP_BOOT_MODE_REG=0xfd588080과 맞춘다.\n\n영향: RK3588 보드 전반에서 warm reboot 후 reboot ums 등 부트 모드 선택이 Linux·U-Boot ABI와 맞는지 검증할 때 SoC DTS 기준점이 된다. Cool Pi CM5 EVB 등 정적 검증만 된 보드의 실기 reboot ums 여부는 확인이 필요하다.\n\n> This enables warm-reboot boot-mode selection (including \"reboot ums\") across RK3588 boards\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261225-b4-rk3588-reboot-mode-v2-0-0135b767204d@vip.qq.com/)\n\n---\n\n**arm64: dts: rockchip: Hardware enablement for Cool Pi CM5 GenBook**\n\nv2 5패치로 Cool Pi CM5/GenBook에 RK806 system-power-controller, 리드 스위치, 오디오 카드, USB-C sink, RKNN NPU·IOMMU 노드를 추가한다.\n\n영향: RK3588 노트북 bring-up에서 poweroff·리드·오디오·Type-C·NPU가 한 보드 DT 시리즈로 묶여 upstream 검토 중이므로 Rockchip 랩탑 플랫폼 담당자가 참고할 수 있다. S3 suspend·TRRS 헤드셋 마이크·NPU 추론 워크로드는 아직 미검증이며, USB-C 역방향 SuperSpeed는 dwc3-rockchip PHYSOFTRST 조율 전까지 제한된다.\n\n> software poweroff shuts down cleanly instead of rebooting via PSCI.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261225-b4-coolpi-genbook-dts-v2-0-ecb1fac4b5aa@vip.qq.com/)\n\n---\n\n**arm64: dts: renesas: rz-smarc: Add CAN transceiver node**\n\nRZ SMARC 공통 DTS에 ti,tcan1046 CAN transceiver 노드를 추가하고 gpio-hog 대신 CAN 채널 phys 링크로 standby GPIO를 제어한다.\n\n영향: Renesas RZ/RZG SMARC 캐리어에서 CAN 인터페이스 다운 시 transceiver standby로 전력을 줄이려면 DT 모델이 정리되어야 한다. 6패치 시리즈의 나머지 패치와 보드별 스위치 조합 회귀 여부는 확인이 필요하다.\n\n> putting the transceiver into standby mode when the CAN interfaces are down, to save power.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261224130422.481754-2-claudiu.beznea@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "유지보수자는 net에는 PCS_XPCS_ROCKCHIP의 PM_GENERIC_DOMAINS select 제거만 넣고, RK3288용 PCS 비활성화·stub은 net-next 후속으로 보내기로 한 후속 계획이 linux-arm-kernel 스레드에 언급됐다(해당 인용은 verified:false).\n\n> I'll send the net-next patch as soon as this fix is picked up\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/CALj3r0jWCfPFyHQmS75OVH778a4ovDK4=u0mxjnpuKqPTRGAyw@mail.gmail.com/)\n\n---\n\nSDM630 resume hang 시리즈 백포트 테스트에서는 patch 4 없으면 첫 suspend 후 복귀하지 못했다는 보고가 있다.\n\n> It resumes from 3 of 3 suspends; without patch 4 it does not come back from the first.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-0-59eb5f9fc6d7@gmail.com/)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "netdev: RK3288 XPCS PM_GENERIC_DOMAINS regression",
+      "url": "https://lore.kernel.org/netdev/20261224112737.1381154-1-shawn.lin@rock-chips.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: net-next PCS follow-up plan",
+      "url": "https://lore.kernel.org/linux-arm-kernel/CALj3r0jWCfPFyHQmS75OVH778a4ovDK4=u0mxjnpuKqPTRGAyw@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: SDM630 MMSS SMMU binding v1",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-1-59eb5f9fc6d7@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: RK3588 reboot-mode v2",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261225-b4-rk3588-reboot-mode-v2-0-0135b767204d@vip.qq.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: Cool Pi CM5 GenBook DTS v2",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261225-b4-coolpi-genbook-dts-v2-0-ecb1fac4b5aa@vip.qq.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: qcom SMMU-v2 interconnect vote v1-3",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-3-59eb5f9fc6d7@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: SDM630 resume hang series v1-0",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261224-sdm630-mmss-smmu-path-v1-0-59eb5f9fc6d7@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "lkml: vtpm_proxy driver refurbishment v4",
+      "url": "https://lore-kernel.gnuweeb.org/lkml/20261224122500.2024904-10-jarkko@kernel.org/t/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-riscv: RZ SMARC CAN transceiver DTS",
+      "url": "https://lore.kernel.org/linux-riscv/20261224130422.481754-2-claudiu.beznea@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-24T18:31:50.431Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

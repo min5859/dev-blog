@@ -1,0 +1,125 @@
+{
+  "id": "2026-12-25-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-25 BPF·J1939 RT — 퍼프·RT 렌즈",
+  "headline": "softirq에서 bpf_getsockopt 데드락 수정안과 PREEMPT_RT J1939 타이머 취소 v4가 링 리스트에 올라왔습니다.",
+  "date": "2026-12-25",
+  "summary": "네트워크 BPF getsockopt·struct_ops·문자열 kfunc 회귀 수정과 sched_ext selftest·verifier KMSAN 초기화 패치가 제출되었습니다. CAN J1939는 netdev 해제 시 ECU 타이머를 RT 안전하게 취소하는 변경이 linux-rt-devel에 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "BPF",
+    "PREEMPT_RT"
+  ],
+  "highlights": [
+    {
+      "title": "bpf: Fix deadlock in bpf_getsockopt() with hardened usercopy",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "bpf_getsockopt·네트워크 BPF 프로그램 작성·검증 담당자",
+      "verifyLink": "https://lore.kernel.org/bpf/20261223170648.1178799-1-alexei.starovoitov@gmail.com/",
+      "if": "sockopt_t 전환 이후 softirq에서 SOL_IP/SOL_IPV6 getsockopt를 쓰는 BPF 프로그램을 운영·검증한다면",
+      "do": "__bpf_getsockopt()의 pagefault_disable/enable 경로 패치와 Reviewed-by 반영분을 스레드에서 추적하세요",
+      "verify": "mainline bpf 트리 머지 여부는 이 스레드만으로는 확인하지 못했으니 원문 스레드와 트리 이력을 직접 확인하세요"
+    },
+    {
+      "title": "can: j1939: cancel ECU timers in j1939_ecu_unmap_all()",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "CAN J1939·PREEMPT_RT·netdev teardown 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261224173604.2361657-1-tristmd@gmail.com/",
+      "if": "PREEMPT_RT에서 J1939 netdev 등록 해제·ECU address claim 경로를 다룬다면",
+      "do": "priv->ecus에만 남은 타이머 취소와 kref pin 후 lockless cancel이 들어간 v4 패치 diff를 검토하세요",
+      "verify": "stable@vger.kernel.org Cc 포함이나 stable 큐 채택 여부는 미확인이니 백포트 계획은 릴리스 매니저 확인이 필요합니다"
+    },
+    {
+      "title": "bpf: struct_ops: return -EINVAL for a non-zero module member",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "BPF struct_ops 맵·모듈 오너 필드 검증 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261224123152.1241512-1-congnt264@gmail.com/",
+      "if": "BPF_MAP_TYPE_STRUCT_OPS update에서 module 포인터 필드를 사용자 공간에서 채운다면",
+      "do": "non-zero module 멤버 시 err=-EINVAL 후 reset_unlock 하는 패치를 backport 후보로 올려 두세요",
+      "verify": "로더가 성공(0 또는 양수) errno를 받던 경로가 바뀌는지 selftest와 배포 커널에 패치 포함 여부를 확인하세요"
+    },
+    {
+      "title": "bpf: Compare search characters as char in string kfuncs",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "BPF 문자열 kfunc 사용자·verifier/kfunc 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261224104612.3158986-1-li.richking@gmail.com/",
+      "if": "tracing·보안 BPF에서 bpf_strrchr 등 문자열 kfunc와 high-bit 리터럴을 쓴다면",
+      "do": "검색 문자를 int로 받고 (char)c로 비교하는 v3와 high-bit 회귀 selftest 통과 여부를 따라가세요",
+      "verify": "kfunc 프로토타입이 char에서 int로 바뀌어 BTF/로더 호환에 추가 리뷰가 있을 수 있으니 스레드 후속을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**bpf: Fix deadlock in bpf_getsockopt() with hardened usercopy**\n\n__bpf_getsockopt()에서 pagefault_disable()/pagefault_enable()로 softirq 경로의 copy_to_iter() hardened usercopy 검사가 find_vmap_area()를 타지 않도록 합니다.\n\n영향: sockopt_t 전환 이후 bpf_getsockopt()가 softirq에서 SOL_IP/SOL_IPV6 getsockopt를 호출하면 vn->busy.lock 데드락이 날 수 있어 네트워크 BPF·sockopt helper 사용자는 머지 전 패치를 추적해야 합니다.\n\n> Its lock is not softirq safe. The cpu deadlocks when the interrupted task holds that lock:\n\n[원문 확인](https://lore.kernel.org/bpf/20261223170648.1178799-1-alexei.starovoitov@gmail.com/)\n\n**bpf: struct_ops: return -EINVAL for a non-zero module member**\n\nBPF_MAP_TYPE_STRUCT_OPS update 시 user가 채운 struct module * 필드가 non-zero이면 reset_unlock으로 빠지기 전 err=-EINVAL을 설정합니다.\n\n영향: 검증 실패인데 map을 INIT으로 되돌리고 성공(0 또는 양수)을 반환하던 버그라 struct_ops 맵을 쓰는 로더/프로그램은 올바른 errno를 받도록 이 수정을 backport 후보로 볼 수 있습니다.\n\n> the function resets the map back to BPF_STRUCT_OPS_STATE_INIT but returns a non-negative value to the caller.\n\n[원문 확인](https://lore.kernel.org/bpf/20261224123152.1241512-1-congnt264@gmail.com/)\n\n**bpf: Compare search characters as char in string kfuncs**\n\nbpf_strnchr/bpf_strchr/bpf_strchrnul/bpf_strrchr 검색 문자 인자를 int로 받고 비교 시 (char)c로 캐스트하며, high-bit 바이트 회귀 selftest를 추가합니다.\n\n영향: BPF 프로그램에서 signed char 리터럴(예: \\xe9)이 커널 unsigned 비교와 어긋나 bpf_strrchr() 결과가 틀려지므로 문자열 kfunc를 쓰는 tracing/보안 BPF 코드는 v3 패치·selftest 통과를 확인해야 합니다.\n\n> returns -ENOENT instead of 5 for the last occurrence in \"ab\\351cd\\351\".\n\n[원문 확인](https://lore.kernel.org/bpf/20261224104612.3158986-1-li.richking@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**selftests/sched_ext: Fix sub_caps_kfunc failure**\n\nsched_ext selftest가 libbpf kfunc 프로토타입 해석 변경(222a47a64742) 이후 더 이상 있는 ___v2___compat 심볼 대신 scx_bpf_reenqueue_local___v2()를 호출하도록 수정합니다.\n\n영향: 의도한 -EACCES 검증이 -EINVAL로 깨져 sched_ext BPF selftest CI가 거짓 실패할 수 있어, sched_ext·libbpf 연동을 다루는 팀은 Fixes 태그와 함께 머지를 봐야 합니다.\n\n> the test program is rejected with -EINVAL, not the expected -EACCES.\n\n[원문 확인](https://lore.kernel.org/bpf/20261224154512.5846-1-cheng-yang.chou@linux.dev/)\n\n**bpf: Initialize btf_id in check_ptr_to_map_access()**\n\ncheck_ptr_to_map_access()의 지역 변수 btf_id를 check_ptr_to_btf_access()와 같이 0으로 초기화합니다.\n\n영향: 스칼라·비-struct 포인터 필드 접근 시 btf_id가 설정되지 않은 채 mark_btf_ld_reg() 인자로 넘어가 KMSAN 빌드에서 BPF_PROG_LOAD 검증이 실패하므로 KMSAN/syzbot CI와 verifier 유지보수에 직접 영향이 있습니다.\n\n> u32 btf_id = 0;\n\n[원문 확인](https://lore.kernel.org/bpf/20261224181410.1823124-1-omermetekaya0@gmail.com/)\n\nsyzbot assessment는 Exploitable/MemoryCorruption 없음으로 표시되어 런타임 보안 회귀는 아닌 것으로 보이나, prod 영향은 KMSAN 전용입니다.\n\n**can: j1939: cancel ECU timers in j1939_ecu_unmap_all()**\n\nNETDEV_UNREGISTER 시 priv->ecus에 남은 address-claim 타이머를 priv->lock 밖에서 cancel하고, PREEMPT_RT ABBA 데드락을 피하기 위해 kref pin 후 lockless cancel·addr 리셋합니다.\n\n영향: 미취소 타이머가 ECU·netdev 해제를 지연하고, priv->lock을 잡은 채 hrtimer_cancel()은 PREEMPT_RT에서 softirq_expiry_lock과 ABBA 데드락을 일으킬 수 있어 CAN/J1939·RT 사용자에게 v4 패치가 중요합니다.\n\n> ECUs that have started an address claim but whose timer has not yet fired are only on the priv->ecus list, not in priv->ents[]\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261224173604.2361657-1-tristmd@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "bpf: Fix deadlock in bpf_getsockopt() with hardened usercopy",
+      "url": "https://lore.kernel.org/bpf/20261223170648.1178799-1-alexei.starovoitov@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Reviewed-by: Jiayuan Chen on bpf_getsockopt deadlock fix",
+      "url": "https://lore.kernel.org/bpf/16bfe962-b065-41da-9932-5bf7814405ff@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "selftests/sched_ext: Fix sub_caps_kfunc failure",
+      "url": "https://lore.kernel.org/bpf/20261224154512.5846-1-cheng-yang.chou@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: struct_ops: return -EINVAL for a non-zero module member",
+      "url": "https://lore.kernel.org/bpf/20261224123152.1241512-1-congnt264@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: Initialize btf_id in check_ptr_to_map_access()",
+      "url": "https://lore.kernel.org/bpf/20261224181410.1823124-1-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "syzbot KMSAN uninit-value in check_ptr_to_map_access",
+      "url": "https://syzkaller.appspot.com/bug?extid=b91a44b39eb17d062f5c",
+      "note": "cve"
+    },
+    {
+      "title": "bpf: Compare search characters as char in string kfuncs",
+      "url": "https://lore.kernel.org/bpf/20261224104612.3158986-1-li.richking@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "can: j1939: cancel ECU timers in j1939_ecu_unmap_all()",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261224173604.2361657-1-tristmd@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-24T18:29:30.096Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

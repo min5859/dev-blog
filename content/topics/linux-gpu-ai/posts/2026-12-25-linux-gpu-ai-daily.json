@@ -1,0 +1,121 @@
+{
+  "id": "2026-12-25-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-25 msm DPU·버퍼 보안 — GPU·AI 렌즈",
+  "headline": "Qualcomm DPU CTL/LM 스왑 회귀 수정 v5, dma-buf 복호화 후 제로화, memfd pin 쓰기 검사가 dri-devel·mm 스레드에서 겹칩니다.",
+  "date": "2026-12-25",
+  "summary": "Beat Liechti의 drm/msm v5는 컬러 관리 경로에서 modeset 없이 CTL/LM이 뒤바뀌며 SMMU fault·파이프 hang이 나던 회귀를 고칩니다. dma-buf system heap과 memfd_pin_folios() 쪽은 GPU·CoCo·udmabuf 스택의 기밀성·권한 경계를 보강하는 패치가 진행 중입니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "GPU",
+    "drm",
+    "dma-buf"
+  ],
+  "highlights": [
+    {
+      "title": "drm/msm: CTL/LM swap on color management changes (v5)",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/msm DPU·Snapdragon 디스플레이 및 Wayland/KWin 컬러 관리 통합 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261224-dpu-no-resource-swap-v3-v5-0-986dfb46f037@softbase.tech/",
+      "if": "노트북 뚜껑 닫기·외부 모니터·Night Light·컬러 프로필 전환을 msm/KWin/GNOME Wayland에서 검증한다면",
+      "do": "v5의 mixer/DSPP 정리·modeset 필요 조건 변화와 ThinkPad T14s Gen 6 등에서의 재현 여부를 스레드와 로컬 빌드로 따라가세요",
+      "verify": "커버에 stable Cc가 있으나 mainline·msm-next 머지 시점은 원문 스레드에서 직접 확인하세요"
+    },
+    {
+      "title": "dma-buf: heaps: system: zero pages after set_memory_decrypted()",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "dma-buf system heap·CoCo(system_cc_shared) 및 GPU/미디어 버퍼 할당 경로 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/",
+      "if": "system_cc_shared dma-buf를 GPU·미디어·CoCo 게스트가 공유한다면",
+      "do": "set_memory_decrypted() 이후 memset 제로화 diff와 Sashiko의 cond_resched() 지적을 함께 읽고 대용량 할당 경로의 지연·soft lockup 리스크를 평가하세요",
+      "verify": "cond_resched() 제안에 대한 작성자 응답·v2 이후 갱신과 mainline 머지 여부는 아직 확인이 필요합니다"
+    },
+    {
+      "title": "mm/gup: check write access in memfd_pin_folios()",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "udmabuf·iommufd·QEMU fd-backed RAM 및 dma-buf importer 담당",
+      "verifyLink": "https://lore.kernel.org/linux-mm/20261223153916.31285-1-dingf3ng@gmail.com/",
+      "if": "읽기 전용 memfd나 F_SEAL_WRITE 백엔드를 dma-buf·IOMMU_IOAS_MAP_FILE로 노출하는 경로를 다룬다면",
+      "do": "v4의 쓰기 pin 기본·MEMFD_PIN_READONLY 규칙과 udmabuf·iommufd 매핑 정렬을 stable 6.11.x 백포트 후보로 추적하세요",
+      "verify": "Andrew Morton/mm 리뷰 일정과 iommufd 기존 fix와의 중복은 추가 스레드 확인이 필요합니다"
+    },
+    {
+      "title": "phy: rockchip: samsung-hdptx: Describe and manage the PHY supplies",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "Rockchip RK3576/RK3588 HDPTX PHY·HDMI DT 및 regulator 연동 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261224-rk3576-hdmi-supplies-v1-0-de2670cf7eb9@flipper.net/",
+      "if": "RK3576/RK3588 보드에서 HDMI bring-up·regulator 정리 동작을 맞춘다면",
+      "do": "0.75V·1.8V supply를 DT·드라이버에 선언하고 HDMI bound 동안 레일 유지 패치를 RK806 regulator 수정과 머지 순서까지 함께 계획하세요",
+      "verify": "RK806 수정은 별도 제출 예정이며 EVB2·Edge 2L DT는 build-test만 보고된 상태입니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/msm: fix CTL/LM swap on color management changes**\n\nBeat Liechti v5(4패치)가 DPU 리소스 재할당 시 CTL/LM 블록이 뒤바뀌며 modeset 없이 컬러 파이프가 남는 문제를 고치고, mixer에 연결된 DSPP 예약·stale mixer/DSPP 포인터 정리·CTM/GAMMA_LUT 시 modeset 필요 조건을 정리합니다.\n\n영향: 노트북 뚜껑 닫기·외부 모니터·Night Light 등 컬러 관리 경로에서 SMMU fault와 디스플레이 hang이 재현되던 Qualcomm DPU 회귀라, msm/KWin/GNOME Wayland 스택을 검증하는 엔지니어는 v5 동작과 modeset 거부 조건 변화를 따라가야 합니다.\n\n> moves the still active external CRTC to other CTL/LM blocks without a modeset, which ends in SMMU faults and a hung display pipeline.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261224-dpu-no-resource-swap-v3-v5-0-986dfb46f037@softbase.tech/)\n\n**dma-buf: heaps: system: zero pages after set_memory_decrypted()**\n\nYing Xiao v2는 system_heap_set_page_decrypted()에서 set_memory_decrypted() 성공 뒤 memset으로 페이지를 0으로 채워 CoCo 게스트가 공유하는 dma-buf에 암호문이 남지 않게 합니다. Sashiko는 동일 루프에 cond_resched() 부재로 대용량 system_cc_shared 할당 시 지연·soft lockup 위험을 지적했습니다.\n\n영향: GPU·미디어가 system_cc_shared dma-buf를 쓰는 환경에서 ‘제로 초기화’ 가정이 깨지면 호스트·디바이스 간 기밀성이 훼손되고, 수정의 동기화 없는 memset은 대형 할당에서 시스템 응답성에도 영향을 줄 수 있습니다.\n\n> set_memory_decrypted() subsequently clears the encryption bit without re-zeroing, leaving ciphertext in DRAM\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/)\n\n**mm/gup: check write access in memfd_pin_folios()**\n\nDing Feng v4는 memfd_pin_folios()가 쓰기 권한·쓰기 seal을 검사하지 않던 문제를 고쳐, 기본적으로 쓰기 pin으로 간주하고 MEMFD_PIN_READONLY로만 읽기 전용 pin을 허용하며 udmabuf·iommufd IOMMU_IOAS_MAP_FILE 경로에 매핑 규칙을 맞춥니다.\n\n영향: 읽기 전용 memfd나 F_SEAL_WRITE가 걸린 백엔드를 dma-buf·IOMMU 매핑으로 쓰기 가능하게 노출하던 구멍은 VM·GPU pass-through 스택의 신뢰 경계를 깨므로, stable 6.11.x 백포트 후보로 추적할 가치가 있습니다.\n\n> udmabuf and a writable IOMMU_IOAS_MAP_FILE both let the pinned folios be written, yet neither checks that the file is open for writing\n\n[원문 확인](https://lore.kernel.org/linux-mm/20261223153916.31285-1-dingf3ng@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**phy: rockchip: samsung-hdptx: Describe and manage the PHY supplies**\n\nv1(6패치)가 RK3588/RK3576 Samsung HDPTX PHY에 0.75V·1.8V supply를 DT 바인딩과 드라이버에 선언하고, HDMI 컨트롤러가 bound인 동안 레일을 유지하며 RK3576 EVB·Khadas Edge 2L 등 세 보드 DT를 갱신합니다.\n\n영향: RK806 regulator가 LDO 상태를 제대로 읽으면 미사용 레귤레이터 정리가 HDMI 링크 중 0.75V를 끄는데, EVB1에서는 신호가 영구 손실·시스템 lock-up으로 이어져 Rockchip HDMI/eDP bring-up은 supply 소비자 추가가 선행되어야 합니다.\n\n> Once the regulator driver reads the LDO state correctly, the cleanup switches the rail off under an active HDMI link.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261224-rk3576-hdmi-supplies-v1-0-de2670cf7eb9@flipper.net/)\n\n**arm64: dts: qcom: eliza: Add HDMI display with HDMI PHY**\n\nKrzysztof Kozlowski가 eliza.dtsi에 MSM8998과 유사한 HDMI 노드와 Synopsys 기반 HDMI PHY를 추가한 패치에 Abel Vesa가 Reviewed-by를 달았으며, dispcc 클럭 소비자에서 mdss_hdmi_phy 참조만 남기고 주석 제거를 제안했습니다.\n\n영향: Qualcomm Eliza EVK의 HDMI 출력 enable은 DT와 display clock 그래프가 맞아야 msm 드라이버 bring-up·Liechti msm 시리즈 실기 검증(Eliza)과 직접 맞물립니다.\n\n> Add device nodes for HDMI (similar to previous one in MSM8998) and HDMI PHY (new Synopsys-based block).\n\n[원문 확인](https://lore.kernel.org/dri-devel/jkfpgse4vdjt6d7h7fd4r6spfube4o5jctxwcl5ogqovp4njnl@gp6xw7qj53mn/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/msm: fix CTL/LM swap on color management changes (v5)",
+      "url": "https://lore.kernel.org/dri-devel/20261224-dpu-no-resource-swap-v3-v5-0-986dfb46f037@softbase.tech/",
+      "note": "thread"
+    },
+    {
+      "title": "phy: rockchip: samsung-hdptx: PHY supplies (v1)",
+      "url": "https://lore.kernel.org/dri-devel/20261224-rk3576-hdmi-supplies-v1-0-de2670cf7eb9@flipper.net/",
+      "note": "thread"
+    },
+    {
+      "title": "dma-buf system heap: zero pages after set_memory_decrypted() (v2)",
+      "url": "https://lore.kernel.org/dri-devel/20261223163412.2131173-1-eagleshaw@google.com/",
+      "note": "thread"
+    },
+    {
+      "title": "dma-buf decrypt/zero: cond_resched concern (Sashiko)",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-287510@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "arm64: dts: qcom: eliza: HDMI display with HDMI PHY",
+      "url": "https://lore.kernel.org/dri-devel/jkfpgse4vdjt6d7h7fd4r6spfube4o5jctxwcl5ogqovp4njnl@gp6xw7qj53mn/",
+      "note": "thread"
+    },
+    {
+      "title": "mm/gup: check write access in memfd_pin_folios() (v4)",
+      "url": "https://lore.kernel.org/linux-mm/20261223153916.31285-1-dingf3ng@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "memfd_pin_folios review timing (David Hildenbrand)",
+      "url": "https://lore.kernel.org/dri-devel/bd22ad5c-b49c-4673-949c-d1ed1d40146f@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-24T18:34:34.140Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
