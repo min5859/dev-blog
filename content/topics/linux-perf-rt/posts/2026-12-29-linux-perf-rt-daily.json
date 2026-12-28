@@ -1,0 +1,116 @@
+{
+  "id": "2026-12-29-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-29 터널·SCMI RT — Perf/RT",
+  "headline": "터널 qdisc 재귀와 ARM SCMI Raw 잠금, virtio XDP 결함 패치가 PREEMPT_RT 데이터 플레인 안정성을 직접 건드립니다.",
+  "date": "2026-12-29",
+  "summary": "linux-rt-devel·bpf 리스트에 터널 스택 가드 패닉, SCMI rtmutex 데드락, virtio-net XDP OOB·frame_sz, devmap prog 혼선, powerpc JIT 시프트 마스크 수정이 올라왔습니다. QEMU·EVK에서 재현·검증 사례가 함께 제시됩니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "eBPF",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "터널·gretap·qdisc 재귀 한도",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "터널·gretap·PREEMPT_RT 네트워크 스택 운영·백포트 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261228083536.578-1-sbfmt06@gmail.com/",
+      "if": "VLAN+gretap+pfifo처럼 qdisc가 있는 터널을 중첩해 iptunnel_xmit() 재귀를 쌓는 RT 네임스페이스를 운영한다면",
+      "do": "dev_recursion_level에 qdisc 깊이를 반영하는 패치와 IP_TUNNEL_RECURSION_LIMIT 변경을 백포트 계획에 넣으세요",
+      "verify": "QEMU x86-64에서 mainline·PREEMPT_RT·6.18.71 재현 로그와 스레드 원문을 대조하세요"
+    },
+    {
+      "title": "ARM SCMI Raw 모드 PREEMPT_RT 잠금",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ARM SCMI transport·PREEMPT_RT firmware·cpufreq 통합 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261228075119.171128-1-xin.liu@oss.qualcomm.com/",
+      "if": "CONFIG_ARM_SCMI_RAW_MODE_SUPPORT로 연속 Raw SCMI 쓰기·cpufreq fast channel을 쓰는 ARM RT 보드라면",
+      "do": "v2 시리즈의 scmi_chan_lock·세마포어 경로 병합 여부를 트래킹하고 미병합 시 Raw 연속 쓰기를 피하세요",
+      "verify": "Hamoa EVK PREEMPT_RT에서 20회 연속 쓰기 결과와 rtmutex deadlock 스레드를 확인하세요"
+    },
+    {
+      "title": "virtio-net XDP 송신 큐 인덱스",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "virtio-net XDP·클라우드/KVM 네트워킹 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261228145343.299794-1-omermetekaya0@gmail.com/",
+      "if": "xdp_queue_pairs==0으로 일반 송신 큐를 공유하는 virtio XDP_TX 구성을 쓴다면",
+      "do": "virtnet_xdp_get_sq()가 xdp_queue_pairs로 분기하는 Fixes 패치를 따라가세요",
+      "verify": "QEMU KASAN slab-out-of-bounds 재현 설명을 원문에서 확인하세요"
+    },
+    {
+      "title": "powerpc64 BPF JIT 시프트 카운트",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "powerpc eBPF JIT·크로스 아키 BPF 프로그램 검증 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261228182723.664809-1-utkuerol71@gmail.com/",
+      "if": "POWER에서 JIT된 XDP·tracing eBPF가 s390x와 같이 아키 간 의미 정렬을 요구한다면",
+      "do": "rlwinm/rldicl 마스크 패치와 bpf_jit_comp32 후속 필요 여부를 스레드에서 추적하세요",
+      "verify": "QEMU POWER9 pseries에서 해석기 대비 JIT 전후 결과를 원문 인용과 맞춰 보세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: count qdisc transmits in the tunnel recursion level**\n\niptunnel_xmit()이 보는 dev_recursion_level()에 qdisc 우회 경로(__dev_queue_xmit의 qdisc enqueue) 깊이를 qdisc_nest로 더해 반영하고, gretap 등 qdisc가 있는 터널 중첩 시 IP_TUNNEL_RECURSION_LIMIT를 KASAN 제외 8로 올립니다.\n\n영향: 터널 재귀 한도에 도달하기 전에 VLAN+gretap+pfifo 조합이 16K 스택을 소진해 인터럽트 경로에서 패닉할 수 있고, 작성자가 mainline·PREEMPT_RT에서 QEMU 검증했으므로 RT 네트워크 네임스페이스 운영은 스택 한도와 패치를 함께 봐야 합니다.\n\n> BUG: TASK stack guard page was hit\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261228083536.578-1-sbfmt06@gmail.com/)\n\n**firmware: arm: scmi: Fix Raw mode channel lock release on PREEMPT_RT**\n\nSCMI Raw 모드가 deferred worker에서 mark_txdone()으로 mutex를 풀어 소유하지 않은 태스크가 rtmutex를 해제하던 경로를, CONFIG_ARM_SCMI_RAW_MODE_SUPPORT 시에만 세마포어로 바꾸고 그 외에는 mutex·lockdep·PI를 유지하는 scmi_chan_lock 추상화로 고칩니다.\n\n영향: PREEMPT_RT에서 연속 Raw 쓰기가 self-owned rtmutex 데드락으로 영구 블록되므로 SCMI·cpufreq를 쓰는 ARM RT 플랫폼은 v2 시리즈 병합이 필수입니다.\n\n> On PREEMPT_RT a task writing two Raw messages back to back then blocks for good on an rtmutex it owns itself (\"rtmutex deadlock detected\")\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261228075119.171128-1-xin.liu@oss.qualcomm.com/)\n\nOP-TEE·SMC 하드웨어에서는 테스트하지 않았고, Priority inheritance는 해당 EVK cpufreq fast channel 구성으로 검증하지 못한 점은 원문 스레드를 확인해야 합니다.\n\n**virtio_net: fix out-of-bounds send queue index for XDP**\n\n전용 XDP 큐가 없을 때(xdp_queue_pairs==0) virtnet_xdp_get_sq()가 curr_queue_pairs > nr_cpu_ids 조건으로 잘못 분기해 배열 밖 sq 인덱스를 tx lock 없이 쓰던 것을 xdp_queue_pairs로 판별하도록 고칩니다.\n\n영향: virtio 위 XDP_TX는 RT 데이터 플레인에서 흔한 구성인데 slab OOB로 송신 경로가 깨질 수 있어 큐 수·CPU 수 조합을 쓰는 팀은 Fixes 태그 패치를 따라가야 합니다.\n\n> KASAN reports slab-out-of-bounds in __free_old_xmit() without this patch.\n\n[원문 확인](https://lore.kernel.org/bpf/20261228145343.299794-1-omermetekaya0@gmail.com/)\n\n**virtio_net: fix XDP frame_sz in small buffer mode**\n\nreceive_small_xdp()가 xdp_init_buff()에 전체 buflen 대신 VIRTNET_RX_PAD+hdr_len을 뺀 길이를 frame_sz로 넘기도록 해 bpf_xdp_adjust_tail()이 skb_shared_info를 침범하지 않게 합니다.\n\n영향: small buffer virtio RX에서 XDP tail grow가 skb_over_panic()으로 게스트를 죽일 수 있어 virtio XDP 벤치·프로덕션은 frame_sz 수정 전후를 구분해야 합니다.\n\n> bpf_xdp_adjust_tail() can grow the packet into the skb_shared_info area and build_skb() then panics in skb_over_panic().\n\n[원문 확인](https://lore.kernel.org/bpf/20261228141159.295215-1-omermetekaya0@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**bpf, powerpc: Mask the count of shifts by register**\n\npowerpc64 BPF JIT가 레지스터 시프트 시 카운트를 RFC 9669(32비트 &31, 64비트 &63)대로 마스크하지 않아 slw/sld 계열이 피연산자 폭을 넘는 시프트에서 해석기·x86과 다른 결과를 냅니다; rlwinm/rldicl로 임시 레지스터에 마스크한 뒤 시프트하도록 bpf_jit_comp64.c를 수정합니다.\n\n영향: PREEMPT_RT 워크로드에서도 동일 eBPF 프로그램이 아키텍처별로 다른 인덱싱·해시 오프셋을 만들 수 있어 POWER에서 JIT를 쓰는 XDP/tracing 팀은 s390x 수정과 같이 의미론 정렬 패치를 추적해야 합니다.\n\n> The impact is a silent semantic divergence, not a memory-safety violation: the verifier widens the result of a shift by register to the full range\n\n[원문 확인](https://lore.kernel.org/bpf/20261228182723.664809-1-utkuerol71@gmail.com/)\n\narch/powerpc/net/bpf_jit_comp32.c 32비트 폼은 후속 패치가 필요하다고 패치 본문에 명시되었고, mainline 병합 여부는 이 스레드만으로는 확인이 필요합니다.\n\n**bpf: devmap: fix wrong xdp_prog run on frames sharing a bulk queue**\n\n동일 netdev로 향하는 서로 다른 devmap 엔트리가 per-netdev bulk queue에서 첫 프레임의 xdp_prog만 공유하던 버그를, prog가 바뀌기 전에 bq_xmit_all(..., XDP_XMIT_FLUSH)로 기존 큐를 비우도록 kernel/bpf/devmap.c에서 수정합니다.\n\n영향: 멀티테넌트 XDP redirect에서 VLAN 태그 등 prog별 처리가 뒤바뀌면 데이터 플레인이 조용히 틀어지고, flush 단가는 interleaved 트래픽에서 벌크 효율을 깎습니다.\n\n> Frames redirected to map[0] can run progB, and vice versa, so they leave with the wrong tag.\n\n[원문 확인](https://lore.kernel.org/bpf/20261228125650.215117-1-jiayuan.chen@linux.dev/)\n\n17번째 프레임이 bulk flush 후 drop될 때 이전 16프레임이 늦게 flush되는 sashiko 지적 케이스는 이 패치 범위 밖입니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net: count qdisc transmits in the tunnel recursion level",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261228083536.578-1-sbfmt06@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "firmware: arm: scmi: Fix Raw mode channel lock release on PREEMPT_RT",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261228075119.171128-1-xin.liu@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf, powerpc: Mask the count of shifts by register",
+      "url": "https://lore.kernel.org/bpf/20261228182723.664809-1-utkuerol71@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "virtio_net: fix out-of-bounds send queue index for XDP",
+      "url": "https://lore.kernel.org/bpf/20261228145343.299794-1-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "virtio_net: fix XDP frame_sz in small buffer mode",
+      "url": "https://lore.kernel.org/bpf/20261228141159.295215-1-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: devmap: fix wrong xdp_prog run on frames sharing a bulk queue",
+      "url": "https://lore.kernel.org/bpf/20261228125650.215117-1-jiayuan.chen@linux.dev/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-28T18:35:55.883Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

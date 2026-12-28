@@ -1,0 +1,121 @@
+{
+  "id": "2026-12-29-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-29 riscv X25519 타이밍 — 아키텍처·플랫폼",
+  "headline": "GCC 14+와 riscv generic curve25519 조합에서 WireGuard 핸드셰이크 타이밍 이슈가 올라왔고, Versal·Meson·K3 플랫폼 패치가 이어졌습니다.",
+  "date": "2026-12-29",
+  "summary": "riscv에서 lib/crypto curve25519_generic()의 스왑 마스크 최적화가 키 의존 실행 시간을 만들 수 있어 stable 백포트 논의가 붙었습니다. arm64 Meson HDMI PHY 분리, Versal NET SMMU IRQ demux, PXA27x PMIC DT, SpacemiT K3 thermal·USB3 PHY bring-up도 메일링 리스트에 올라왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "riscv",
+    "arm64",
+    "플랫폼"
+  ],
+  "highlights": [
+    {
+      "title": "lib/crypto curve25519: 스왑 마스크 컴파일러 은닉",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "riscv32/riscv64 WireGuard·lib/crypto curve25519 generic 경로 및 GCC 14+ 크로스 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261228142707.1709-1-arash.razban68@gmail.com/",
+      "if": "riscv64 배포 커널에서 WireGuard를 쓰고 툴체인이 GCC 14 이상이라면",
+      "do": "curve25519_generic() 경로와 stable Cc·Fixes 태그가 달린 패치 병합·백포트 일정을 추적하세요",
+      "verify": "lore 스레드에서 OPTIMIZER_HIDE_VAR() 적용 내용과 Eric Biggers의 libcrypto-fixes 반영 여부를 확인하세요"
+    },
+    {
+      "title": "arm64 Versal NET: SMMU 인터럽트 CSR demux",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "arm64 Xilinx Versal NET·ZynqMP IOMMU/SMMU DT 및 defconfig 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261228182006.1167802-1-ptsm@linux.microsoft.com/",
+      "if": "Versal NET에서 SMMU를 DT에서 enable하는 구성이라면",
+      "do": "v2 패치의 CSR DT 수정과 ARCH_ZYNQMP defconfig의 IRQCHIP_XILINX_SMMU_CSR select 포함을 맞추세요",
+      "verify": "v1에서 IRQCHIP_XILINX_SMMU_CSR 부재로 보고된 부팅 실패 사례와 본인 보드의 SMMU enable 여부를 대조하세요"
+    },
+    {
+      "title": "phy/drm amlogic: HDMI TX PHY 전용 드라이버",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "arm64 Amlogic Meson(GX/G12) DT·DRM/PHY 플랫폼 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261228-meson-drm-create-hdmitx-phy-v7-0-69cab331c28c@aliel.fr/",
+      "if": "Meson GX/G12 보드에서 HDMI·suspend 순서를 유지보수한다면",
+      "do": "DT의 phys 연동과 meson_hdmi_phy_create_legacy fallback 경로를 v7 시리즈 기준으로 검토하세요",
+      "verify": "Khadas VIM1(GXL) 테스트와 drm이 generic PHY API만 쓰는지 스레드 원문을 확인하세요"
+    },
+    {
+      "title": "regulator isl6271a: DT·레지스터 readback 수정",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "ARM PXA27x·Sharp Zaurus SL-C3200 및 isl6271a-regulator/cpufreq-dt 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20261228-b4-series-2-isl6271a-v2-0-f2a5cc874aec@gmail.com/",
+      "if": "PXA27x 또는 Zaurus 계열에서 cpufreq-dt DVFS를 다룬다면",
+      "do": "slew-rate 비트 마스크·ramp_delay·DT probe 시 I2C 확인이 들어간 v2 시리즈 적용을 검토하세요",
+      "verify": "QEMU terrier 검증 결과와 SL-C3200 실기 테스트 대기 상태를 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**lib/crypto: curve25519: Hide the swap mask from compilers**\n\nGCC 14 이상이 riscv 등에서 조건부 스왑 마스크를 스칼라에 의존하는 분기로 최적화해 curve25519_generic() 실행 시간이 키에 따라 달라지는 문제를 OPTIMIZER_HIDE_VAR()로 막는 3줄 수정이며, stable Cc와 Fixes 태그가 달려 있다.\n\n영향: riscv64에서 WireGuard 핸드셰이크가 이 generic X25519 경로를 쓰므로, 배포 커널·툴체인(GCC 14+) 조합에서 타이밍 누출 완화와 stable 백포트 여부를 riscv 플랫폼·VPN 운영자가 추적해야 한다. 실제 키 복구 시도는 없었으며 mainline·stable 태그 반영 시점은 추가 공지가 필요할 수 있다.\n\n> When GCC 14 or later has no conditional move instruction to use, it compiles the conditional swap in the generic X25519 code to branches that depend on the private key\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261228142707.1709-1-arash.razban68@gmail.com/)\n\n**arm64: Route Versal NET SMMU interrupts via the CSR**\n\nVersal NET에서 SMMU eventq·gerror·priq 인터럽트를 단일 GIC SPI 대신 Xilinx SMMU CSR 블록으로 demux하도록 DT를 고치고, ARCH_ZYNQMP defconfig에 IRQCHIP_XILINX_SMMU_CSR를 select한다.\n\n영향: SMMU를 켠 Versal NET 보드에서 v1은 CSR 드라이버 미빌드로 부팅이 깨졌고, v2는 defconfig 포함을 보장해 arm64 Xilinx 플랫폼 담당자가 IOMMU 활성화 시 IRQ 경로를 맞춰야 한다. SMMU 노드는 기본 disabled라 보드별 enable 여부에 따라만 영향이 있으며, mainline 병합 전 Versal NET 실기 IRQ 분리 검증 범위는 패치 메일만으로 제한적일 수 있다.\n\n> Sashiko reported the lack of IRQCHIP_XILINX_SMMU_CSR in v1 and the boot failure due to it when SMMU is enabled for Versal NET SoC.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261228182006.1167802-1-ptsm@linux.microsoft.com/)\n\n**regulator: isl6271a: add DT support and register fixes**\n\nISL6271A PMIC에 Device Tree 바인딩·OF 매칭을 추가하고, slew-rate 비트 마스크·ramp_delay·DT probe 시 I2C 확인으로 PXA27x(Zaurus) cpufreq-dt DVFS와 맞게 레지스터 처리를 고친다.\n\n영향: 레거시 ARM PXA27x 플랫폼에서 코어 전압 스케일링이 레귤레이터 readback 버그로 깨지던 경로를 DT 기반 bring-up으로 열어, 구형 arm 보드·QEMU terrier 검증을 하는 담당자에게 직접 해당한다. get_voltage_sel() Fixes가 가리키는 최초 회귀의 stable 백포트 필요 여부와 Zaurus 실기에서 ramp_delay 500 uV/us 충분 여부는 확인이 필요하다.\n\n> Masking out the slew-rate bits (D5:D4) when reading back the voltage code (the chip returns the full command byte such as 0x1a, which previously exceeded n_voltages = 16 and failed).\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261228-b4-series-2-isl6271a-v2-0-f2a5cc874aec@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**phy/drm: amlogic: Extract Meson HDMI TX PHY into a dedicated driver**\n\nAmlogic GXBB/GXL/GXM/G12A HDMI TX PHY 설정을 meson_dw_hdmi에서 분리해 drivers/phy/amlogic 전용 드라이버와 DT \"phys\" 연동으로 옮기고, 레거시 DT는 meson_hdmi_phy_create_legacy로 임시 호환한다.\n\n영향: arm64 Meson 보드는 DRM이 HHI syscon 레지스터를 직접 건드리던 구조에서 generic PHY API·runtime PM 중심으로 바뀌어, DT·suspend 순서·바인딩 검토를 플랫폼 담당자가 따라가야 한다. 레거시 fallback 제거는 다음 component 제거 단계로 예정이며, v7에서 v6 대비 DT hdmi-phy reg 속성 정리가 보드별로 맞는지 확인이 필요하다.\n\n> The DRM bridge driver relies on the standard generic PHY API (phy_init, phy_configure, phy_power_on/off, phy_exit) rather than touching syscon registers directly.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261228-meson-drm-create-hdmitx-phy-v7-0-69cab331c28c@aliel.fr/)\n\n**Add polling temperature monitoring for SpacemiT K3**\n\nSpacemiT K3 SoC·VPU·GPU·네 CPU 클러스터 온도를 polling TSEN 드라이버·thermal/hwmon·k3.dtsi로 추가하며, eFuse v4 보정 셀 시리즈에 의존한다.\n\n영향: K3 RISC-V 플랫폼 bring-up에서 열 관리·스로틀링 정책을 upstream thermal 스택으로 올리는 핵심 조각이라 SpacemiT 보드·distro defconfig 담당자가 prerequisite 머지 순서를 봐야 한다. 테스트에서 trim 셀이 0이라 기본 calibration만 쓴 상태일 수 있으며, eFuse v4 prerequisite 병합 전까지 시리즈 적용이 막힐 수 있고 polling만 RFC 대비 정리됐는지 추가 리뷰가 필요할 수 있다.\n\n> All seven channels reported temperatures through thermal and hwmon. Temperatures rose under CPU load and fell after the load stopped.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261228145434.47765-1-duge1256@gmail.com/)\n\n**Add USB3 Port A PHY support for SpacemiT K3**\n\nK3 USB-C Port A 전용 USB3 PHY(orientation당 복제 PHY·APMU mux) 바인딩·드라이버·DTS를 추가하고 Pico-ITX에서 peripheral gadget 모드를 켠다.\n\n영향: K3 보드의 USB-C 데이터 포트가 combo PHY 밖 별도 PHY라, RISC-V SpacemiT 플랫폼에서 dwc3·PHY 라이프사이클과 후속 FUSB301 CC 드라이버 없이는 DR/SuperSpeed가 막힌다. 보드에서 system suspend wake는 아직 안 되어 suspend 경로는 검증되지 않았을 수 있다.\n\n> Validated on a K3 Pico-ITX: the board enumerates on a host as a high-speed mass-storage gadget (0525:a4a5)\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261228-usb3-phy-driver-v1-0-afedf9d632da@redhat.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "lib/crypto curve25519: Hide the swap mask from compilers",
+      "url": "https://lore.kernel.org/linux-riscv/20261228142707.1709-1-arash.razban68@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crypto-fixes 적용 및 후속 마스크 검토",
+      "url": "https://lore.kernel.org/linux-riscv/20261228142707.1709-1-arash.razban68@gmail.com/T/#u",
+      "note": "thread"
+    },
+    {
+      "title": "phy/drm amlogic: Meson HDMI TX PHY dedicated driver v7",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261228-meson-drm-create-hdmitx-phy-v7-0-69cab331c28c@aliel.fr/",
+      "note": "thread"
+    },
+    {
+      "title": "arm64: Versal NET SMMU interrupts via CSR",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261228182006.1167802-1-ptsm@linux.microsoft.com/",
+      "note": "thread"
+    },
+    {
+      "title": "regulator isl6271a: DT support and register fixes v2",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261228-b4-series-2-isl6271a-v2-0-f2a5cc874aec@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "SpacemiT K3 polling temperature monitoring",
+      "url": "https://lore.kernel.org/linux-riscv/20261228145434.47765-1-duge1256@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "SpacemiT K3 USB3 Port A PHY support",
+      "url": "https://lore.kernel.org/linux-riscv/20261228-usb3-phy-driver-v1-0-afedf9d632da@redhat.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-28T18:38:17.401Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

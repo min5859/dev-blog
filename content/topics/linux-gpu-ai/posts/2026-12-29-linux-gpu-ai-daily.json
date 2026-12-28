@@ -1,0 +1,121 @@
+{
+  "id": "2026-12-29-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-29 DRM스케줄러·휘도 — GPU·AI 렌즈",
+  "headline": "DRM 스케줄러가 SPSC 큐를 걷어내는 v2와 백라이트 v13의 GUD·amdgpu LUMINANCE 통합이 dri-devel에서 동시에 논의됩니다.",
+  "date": "2026-12-29",
+  "summary": "Tvrtko Ursulin의 DRM scheduler v2(10패치)가 엔티티 작업 큐를 list_head+spinlock으로 옮기고 amdgpu 스케줄러·job drain 경로를 정리합니다. Mario Limonciello 백라이트 v13은 GUD와 amdgpu에 LUMINANCE를 붙이며, Sashiko는 amdgpu 쪽 레이스·적용 순서를 회귀 신호로 짚습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "drm",
+    "amdgpu",
+    "GPU"
+  ],
+  "highlights": [
+    {
+      "title": "DRM scheduler SPSC 큐 제거 v2",
+      "priority": "상",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/sched 및 amdgpu(amdgpu_job·UVD/VCE/VCN 엔티티) 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261228174233.90250-1-tvrtko.ursulin@igalia.com/",
+      "if": "drm_gpu_scheduler를 쓰는 드라이버에서 엔티티 큐·초기화 API 변경과 amdgpu job drain의 trylock·라이브락 논의가 리뷰에 올라온다면",
+      "do": "list+spinlock 의미 변화와 amdgpu_job_stop_all_jobs_on_sched() 트레이드오프를 패치 10·11번 스레드 기준으로 검토하세요",
+      "verify": "메인라인 마일스톤·i915 등 타 사용자 벤치 결과는 아직 공개되지 않았으니 lore 원문에서 시리즈 진행만 확인하세요"
+    },
+    {
+      "title": "drm/gud 커넥터 LUMINANCE",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/gud·DRM atomic luminance·USB 디스플레이 스택 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261228-superm1-backlight-property-v13-11-ad85c77ae277@kernel.org/",
+      "if": "CONFIG_DRM_LUMINANCE와 USB GUD 디스플레이에서 modeset 없이 밝기만 바꾸는 경로를 통합한다면",
+      "do": "gud_state_commit() 재전송과 gdrm->state_lock 직렬화가 luminance-only 커밋 ABI에 맞는지 v13 11/13 패치를 따라가 보세요",
+      "verify": "Markus Elfring의 guard(mutex) 제안 반영 여부는 스레드 답이 없으니 확인이 필요합니다"
+    },
+    {
+      "title": "drm/amd LUMINANCE 및 회귀 논의",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "amdgpu Display Manager·백라이트/ACPI video·DRM LUMINANCE 통합 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/sashiko-outbox-290680@kernel.org/",
+      "if": "AMD 노트북 eDP에서 LUMINANCE 속성 전환·resume·첫 modeset 타이밍을 다룬다면",
+      "do": "dm_resume()의 backlight_restore와 atomic luminance 레이스, commit_luminance_enables 호출 순서를 Sashiko 지적과 v13 05/13 diff 대조로 점검하세요",
+      "verify": "다섯 건 이슈가 v13에서 모두 해소됐는지 maintainer 답은 아직 없으며, GPU reset 겹침 재현 로그도 패치셋에 없습니다"
+    },
+    {
+      "title": "스케줄러 job drain trylock",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/sched 및 amdgpu(amdgpu_job·UVD/VCE/VCN 엔티티) 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261228174233.90250-10-tvrtko.ursulin@igalia.com/",
+      "if": "SPSC→리스트 전환과 함께 amdgpu job drain을 재작업하는 패치를 리뷰한다면",
+      "do": "락 역전을 trylock 루프로 우회하는 변경이 userspace의 빠른 제출 시 라이브락 범위를 넓히는지 패치 10번 설명을 읽고 부하 경로를 상정해 보세요",
+      "verify": "스핀락 리스트 큐가 고부하 제출에서 SPSC 대비 지연을 만드는지 패치셋에 수치가 없어 측정은 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/amd: add luminance property support**\n\n동일 v13 시리즈 05/13 패치가 DC 경로 내장 패널에 DRM LUMINANCE 커넥터 속성을 붙이고(네이티브 ACPI 백라이트일 때), amdgpu_dm_set_luminance·커밋 tail에서 drm_atomic_helper_commit_luminance_enables()를 호출해 Display Core 파이프라인 이후 밝기를 맞춥니다.\n\n영향: AMD 노트북 eDP에서 luminance 속성으로 전환하는 과정의 타이밍·복구 경로 버그는 패널이 잘못된 밝기에 고정되거나 connector state와 하드웨어가 어긋날 수 있어, amdgpu_dm·PSR/VRR 담당은 Sashiko가 지적한 레이스·순서 이슈를 v13에서 해소됐는지 봐야 합니다.\n\n> Can amdgpu_dm_backlight_restore() race with a concurrent LUMINANCE atomic commit and revert the panel to a stale brightness?\n\n[원문 확인](https://lore.kernel.org/dri-devel/sashiko-outbox-290680@kernel.org/)\n\n> Moving drm_atomic_helper_commit_luminance_enables(state) immediately after amdgpu_dm_mod_power_setup_streams(state, dm)\n\n[원문 확인](https://lore.kernel.org/dri-devel/sashiko-outbox-290680@kernel.org/)\n\n> Expose the DRM LUMINANCE connector property for internal panels when CONFIG_DRM_LUMINANCE is enabled.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261228-superm1-backlight-property-v13-5-ad85c77ae277@kernel.org/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**DRM scheduler cleanups and SPSC queue removal**\n\nTvrtko Ursulin v2(10패치)가 drm/sched 엔티티 작업 큐를 include/drm/spsc_queue.h 기반 SPSC에서 list_head+spinlock으로 바꾸고, drm_sched_entity_init()을 __must_check로 강화·미초기화 스케줄러 거부 등 API를 정리하며, amdgpu의 스케줄러 내부 접근·job drain·VCN SR-IOV 제출 경로를 같이 손봅니다.\n\n영향: drm_gpu_scheduler를 쓰는 amdgpu·Intel·기타 드라이버 유지보수자는 큐/락 의미 변화와 amdgpu_job_stop_all_jobs_on_sched()의 trylock·잠재 라이브락 트레이드오프를 리뷰 단계에서 짚어야 합니다.\n\n> The queue of my current DRM scheduler patches leading to the SPSC queue removal as requested.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261228174233.90250-1-tvrtko.ursulin@igalia.com/)\n\n> Migrate the entity job queue from the single user SPSC queue ... to the standard list_head plus a spinlock\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261228174233.90250-11-tvrtko.ursulin@igalia.com/)\n\n> This slightly widens the existing scope for a live lock in case of userspace actively submitting new jobs.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261228174233.90250-10-tvrtko.ursulin@igalia.com/)\n\n**drm/gud: add connector luminance support**\n\nMario Limonciello backlight-property v13의 11/13 패치가 USB GUD 디스플레이에 커넥터 LUMINANCE 속성을 붙이고, modeset 없이 밝기만 바꿀 때 gud_state_commit()으로 디스플레이 상태를 재전송·커밋하며 gdrm->state_lock으로 SET_STATE_CHECK/COMMIT을 직렬화합니다.\n\n영향: CONFIG_DRM_LUMINANCE와 USB 디스플레이(GUD)를 함께 쓰는 Wayland/데스크톱 통합은 atomic luminance-only 커밋이 modeset 없이 동작해야 하므로, 상태 머신·락 설계가 userspace ABI에 직접 영향을 줍니다.\n\n> Expose GUD display brightness through the connector LUMINANCE property when DRM_LUMINANCE is enabled.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261228-superm1-backlight-property-v13-11-ad85c77ae277@kernel.org/)\n\n> Serialize GUD_REQ_SET_STATE_CHECK and GUD_REQ_SET_STATE_COMMIT under gdrm->state_lock\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261228-superm1-backlight-property-v13-11-ad85c77ae277@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**drm/gud 리뷰 코멘트**\n\n리뷰어 Markus Elfring은 gud_crtc_atomic_enable()의 mutex_lock/unlock을 guard(mutex) 스타일로 바꿀지 제안했습니다.\n\n영향: 락 스타일 정리는 v13 state_lock 직렬화와 맞물리므로, 다음 리비전 반영 여부는 아직 답이 없습니다.\n\n> Would you become interested to apply a statement like “guard(mutex)(&gdrm->state_lock);”?\n\n[원문 확인](https://lore.kernel.org/dri-devel/35082691-a322-4469-8bab-1ec43ada691b@web.de/)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "DRM scheduler v2 series (SPSC removal)",
+      "url": "https://lore.kernel.org/dri-devel/20261228174233.90250-1-tvrtko.ursulin@igalia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Migrate entity job queue to list_head + spinlock",
+      "url": "https://lore.kernel.org/dri-devel/20261228174233.90250-11-tvrtko.ursulin@igalia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "amdgpu job drain trylock / live lock note",
+      "url": "https://lore.kernel.org/dri-devel/20261228174233.90250-10-tvrtko.ursulin@igalia.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/gud connector LUMINANCE (v13 11/13)",
+      "url": "https://lore.kernel.org/dri-devel/20261228-superm1-backlight-property-v13-11-ad85c77ae277@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Markus Elfring guard(mutex) review",
+      "url": "https://lore.kernel.org/dri-devel/35082691-a322-4469-8bab-1ec43ada691b@web.de/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amd luminance property (v13 05/13)",
+      "url": "https://lore.kernel.org/dri-devel/20261228-superm1-backlight-property-v13-5-ad85c77ae277@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko amdgpu LUMINANCE race and ordering",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-290680@kernel.org/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-28T18:40:20.988Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
