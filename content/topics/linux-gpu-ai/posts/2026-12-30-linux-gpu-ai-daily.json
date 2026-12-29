@@ -1,0 +1,145 @@
+{
+  "id": "2026-12-30-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2026-12-30 virtio·HMM 회귀 — GPU·AI 렌즈",
+  "headline": "virtio-gpu resume 실패 시 해제된 virtqueue 노출과 7.3 계열 HMM bind 제곱 지연이 dri-devel에서 동시에 다뤄졌습니다.",
+  "date": "2026-12-30",
+  "summary": "Wahid Khan v4가 virtio-gpu suspend/resume 경쟁과 resume 실패 후 render node 접근 위험을 막는 패치를 올렸고, David Melikidze의 mm/hmm 회귀에 Stanislav Kinsburskii fix가 나왔습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "GPU",
+    "drm"
+  ],
+  "highlights": [
+    {
+      "title": "drm/virtio: resume 실패 후 freed virtqueue 노출",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "drm/virtio(virtgpu) 및 가상화 스택에서 virtio-gpu suspend/resume를 다루는 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261229170049.3268035-1-wahidzk0091@gmail.com/",
+      "if": "QEMU/KVM·virtio-gpu에서 S3·hibernation 또는 resume fault를 검증한다면",
+      "do": "v4 커버레터와 KASAN·lockdep·failslab 시나리오 설명을 읽고 전원 관리와 render node ABI를 함께 점검하세요",
+      "verify": "resume 실패 시 비특권 render node 클라이언트가 freed virtqueue를 쓸 수 있다는 주장을 lore 원문에서 확인하세요"
+    },
+    {
+      "title": "mm/hmm: 미 fault 공유 shmem bind 제곱 지연",
+      "priority": "상",
+      "impactType": "performance",
+      "affectedAudience": "Intel xe userptr, drm/gpusvm, Mesa ANV 및 mm/hmm HMM helper 소비자",
+      "verifyLink": "https://lore.kernel.org/r/20261229142605.32508-1-mezigore@gmail.com",
+      "if": "7.3 계열에서 xe userptr·ANV host-pointer import로 대용량 shmem bind를 다룬다면",
+      "do": "회귀 스레드와 fix 패치의 walk 재개 동작을 따라가며 stable 백포트 일정을 추적하세요",
+      "verify": "172MiB 미 fault 범위의 5초 대 2ms prefault 수치를 보고서 인용과 대조하세요"
+    },
+    {
+      "title": "drm/amd/display: plane 없는 phantom stream 제거 누락",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/amd/display DML2·DCN bandwidth 검증 및 amdgpu 사용자",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261223081613.3010603-1-ext-github@cwooper.dev/",
+      "if": "RX 9070 XT 등 DCN4에서 refresh rate 변경 경로를 유지한다면",
+      "do": "phantom plane 할당 실패 후 bandwidth 검증에서 NULL memcpy가 나는 조건을 패치 설명과 대조해 보세요",
+      "verify": "dc_state_remove_phantom_streams_and_planes()가 plane 없는 stream을 건너뛴다는 인용을 원문에서 확인하세요"
+    },
+    {
+      "title": "drm/vkms: 동시 CRC·writeback용 composer refcount",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/vkms 및 IGT writeback/CRC 테스트 담당",
+      "verifyLink": "https://lore.kernel.org/all/20261129210542.53757-1-tipreaditya@gmail.com/",
+      "if": "IGT kms_writeback 또는 VKMS CRC capture를 CI에서 돌린다면",
+      "do": "v2의 composer_users refcount 설계가 writeback 정리 시 CRC capture composer를 끄지 않는지 코드와 테스트 순서를 맞춰 보세요",
+      "verify": "writeback 정리가 composer_enabled를 공유해 CRC까지 끈다는 패치 인용을 lore에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/virtio: fix failed resume and suspend races**\n\nWahid Khan v4(4패치)가 virtio-gpu suspend/resume를 고쳐 resume 실패 후 해제된 virtqueue 포인터를 render node 클라이언트가 쓸 수 있던 문제를 막고, dropped command 대기·capset 캐시·panic 경로·ioctl 실패 처리 등 v3 리뷰 지적을 보완합니다.\n\n영향: QEMU/KVM·virtio-gpu 환경에서 S3/hibernation과 resume fault 시 게스트-호스트 자원 불일치가 보안·데드락으로 이어질 수 있어 전원 관리와 render node ABI를 함께 검증해야 합니다.\n\n> A resume which fails leaves the driver bound with pointers to freed virtqueues, which an unprivileged client of the render node can then use.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261229170049.3268035-1-wahidzk0091@gmail.com/)\n\n**drm/vkms: Keep composition enabled for concurrent users**\n\nAditya Tipre v2 패치가 vkms의 composer_enabled boolean을 composer_users refcount와 vkms_composer_get/put으로 바꿔 CRC capture와 writeback이 동시에 composition을 끄지 않게 합니다.\n\n영향: VKMS 기반 IGT kms_writeback에서는 한 job 정리가 다음 job의 composer를 꺼 타임아웃을 유발하므로 refcount 설계가 CI·드라이버 회귀에 직접 영향을 줍니다.\n\n> CRC capture and writeback share composer_enabled. Cleaning up a writeback clears this flag even when CRC capture is still active.\n\n[원문 확인](https://lore.kernel.org/all/20261129210542.53757-1-tipreaditya@gmail.com/)\n\n**drm/amd/display: Remove phantom streams that have no plane**\n\nCooper Morgan 패치가 phantom plane 할당 실패 후 plane 없이 남는 phantom stream을 dc_state_remove_phantom_streams_and_planes()가 건너뛰던 조건을 제거해, 다음 bandwidth 검증에서 NULL pipe_regs memcpy 패닉을 막습니다.\n\n영향: 7.3.9에서 kvmalloc IRQ 컨텍스트 vmalloc 폴백 제한으로 phantom plane 336KiB 할당 실패가 잦아져 refresh rate 변경만으로 RX 9070 XT 등 DCN4 사용자가 NULL dereference에 걸릴 수 있으며 stable Cc 되었습니다.\n\n> dc_state_remove_phantom_streams_and_planes() skips pipes that have no plane, so it never removes that stream.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261223081613.3010603-1-ext-github@cwooper.dev/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/virtio: stop the queues before deleting them on suspend**\n\n시리즈 2/4 패치가 virtgpu_freeze()에서 큐 drain 후에도 워커가 virtqueue에 명령을 넣을 수 있던 경쟁을 virtio_gpu_stop_queue()로 막고, reset 전 워커 flush·RCU·qlock으로 unlock kick·대기 경로를 보강한 뒤 restore에서 큐를 재개합니다.\n\n영향: cad6a879a7fb freeze 훅 이후 suspend 중 virtqueue reset/삭제와 dequeue·obj_free_work가 겹칠 수 있어 virtio-gpu 전원 관리 경로 유지보수자는 이 패치와 리뷰 지적을 함께 봐야 합니다.\n\n> A worker can then use a virtqueue which is being reset or deleted.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261229170049.3268035-3-wahidzk0091@gmail.com/)\n\n**drm/rockchip: vop2 endpoint ids and NanoPi R3S HDMI**\n\nBrad Fitzpatrick v4(3패치)가 rockchip-vop2 DT binding에 video port endpoint 출력 interface id를 필수로 해 reg=0 오류를 dtbs_check로 잡고, HDMI가 있는 NanoPi R3S-LTS 전용 board dts·rockchip.yaml 호환을 추가합니다(공유 R3S dts는 변경 없음).\n\n영향: RK3566 VOP2 DT 통합 담당은 endpoint reg 오류가 mux timeout처럼 보이는 디버깅 함정을 만들 수 있어 binding 강화와 LTS 보드 분리를 알아두는 것이 좋습니다.\n\n> an accidentally miswritten zero reg fails dtbs_check at build time\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261229-bradfitz-vop2-endpoint-interface-id-v4-0-6810e8ddb453@danga.com/)\n\n**[REGRESSION] mm/hmm: faulting a never-touched shared shmem range is quadratic since hmm_range_fault_unlocked_timeout()**\n\nDavid Melikidze가 7.3 이후 미 fault 공유 shmem을 xe userptr이 pin할 때 시간이 범위 크기에 대해 제곱으로 늘어난다고 보고했고, Stanislav Kinsburskii는 mmap lock 드롭 후 walk 진행을 유지하는 mm/hmm 패치를 제출했으며 회귀 스레드에 fix가 나갔다고 답했습니다.\n\n영향: Intel xe·ANV host-pointer import와 drm_gpusvm/RDMA/nouveau 등 HMM helper 사용자는 7.3 계열에서 대용량 bind 지연이 급증할 수 있어 원인과 stable 백포트를 추적해야 합니다.\n\n> 172 MiB take about 5 s on 7.3.9, while the same range takes 2 ms when it is prefaulted first.\n\n[원문 확인](https://lore.kernel.org/r/20261229142605.32508-1-mezigore@gmail.com)"
+    },
+    {
+      "heading": "기타",
+      "body": "KMS 업데이트가 resume 실패 디바이스에서 여전히 성공으로 보이는 문제는 virtio suspend 시리즈 범위 밖으로 lore에 남아 있으며, 메인라인·stable 백포트 일정과 여러 fix의 머지 여부는 아직 공개·확인되지 않았습니다. Sashiko 리뷰는 virtio 쪽 synchronize_rcu() 순서와 vkms vblank ref 중복 가능성을 질문했고 maintainer 답은 lore에 아직 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/virtio resume/suspend races v4 커버레터",
+      "url": "https://lore.kernel.org/dri-devel/20261229170049.3268035-1-wahidzk0091@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/virtio stop queues before delete (2/4)",
+      "url": "https://lore.kernel.org/dri-devel/20261229170049.3268035-3-wahidzk0091@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko virtio RCU 순서 리뷰",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-291910@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/rockchip vop2 endpoint id v4",
+      "url": "https://lore.kernel.org/dri-devel/20261229-bradfitz-vop2-endpoint-interface-id-v4-0-6810e8ddb453@danga.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/vkms composer refcount v2",
+      "url": "https://lore.kernel.org/all/20261129210542.53757-1-tipreaditya@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "IGT writeback-check-output 타임아웃 재현",
+      "url": "https://lore.kernel.org/r/c5957e58-802d-4a4a-9808-7f043e36ebda@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko vkms vblank ref 리뷰",
+      "url": "https://lore.kernel.org/dri-devel/sashiko-outbox-291855@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amd/display phantom stream 제거",
+      "url": "https://lore.kernel.org/dri-devel/20261223081613.3010603-1-ext-github@cwooper.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "Mario Limonciello Reviewed-by",
+      "url": "https://lore.kernel.org/dri-devel/c922efe1-900b-4700-a5ec-eeb04dfff9ce@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "mm/hmm shmem bind 제곱 회귀 보고",
+      "url": "https://lore.kernel.org/r/20261229142605.32508-1-mezigore@gmail.com",
+      "note": "thread"
+    },
+    {
+      "title": "mm/hmm resume walk fix v1",
+      "url": "https://lore.kernel.org/all/20261229-hmm-resume-walk-v1-1-affdf780d8cf@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Stanislav Kinsburskii fix 공지",
+      "url": "https://lore.kernel.org/dri-devel/azP1jrblQ3pQgRuM@skinsburskii/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-29T18:41:46.702Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

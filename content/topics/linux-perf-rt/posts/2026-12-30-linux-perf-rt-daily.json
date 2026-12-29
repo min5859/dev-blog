@@ -1,0 +1,126 @@
+{
+  "id": "2026-12-30-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-30 stmmac RT·BPF — Perf/RT",
+  "headline": "PREEMPT_RT stmmac safety IRQ 폭주 회귀 수정안과 BPF verifier 루프·다수 JIT/런타임 불일치 패치가 동시에 논의됩니다.",
+  "date": "2026-12-30",
+  "summary": "linux-rt-devel·bpf 스레드에 stmmac FuSa safety IRQ 스톰, scalar evolution 무한 루프 보고, RV32·ia32 JIT semantics 수정, virtio_net XDP 큐 선택, BPF selftest 링크 수정이 올라왔습니다. maintainer 머지·ACK 시점은 아직 확인이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "eBPF",
+    "네트워킹"
+  ],
+  "highlights": [
+    {
+      "title": "stmmac safety IRQ PREEMPT_RT 회귀",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·stmmac/dwmac-qcom·FuSa safety IRQ 통합 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261229-stmmac-safety-fixes-v10-0-c83c5d9a2db0@oss.qualcomm.com/",
+      "if": "SA8797P 등 QCOM ethqos·FuSa safety IRQ가 켜진 PREEMPT_RT 보드에서 dev_close/dev_open 루프를 보신다면",
+      "do": "v10 시리즈의 SGMII loopback pre_reset·링크 업 전 FuSa checker 비활성화 패치 병합 여부를 트래킹하세요",
+      "verify": "cover letter의 watchdog IRQ storm 인용과 DMA 리셋 타임아웃 수정을 스레드 원문에서 대조하세요"
+    },
+    {
+      "title": "BPF verifier scalar evolution 루프",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "BPF verifier·루프/scalar evolution·CAP_PERFMON 로더 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/DU4P194MB29713496AC66F223B720C833A721A@DU4P194MB2971.EURP194.PROD.OUTLOOK.COM/",
+      "if": "CAP_BPF와 CAP_PERFMON 조합으로 untrusted BPF 로드를 허용하는 환경이라면",
+      "do": "trip count 2147483647급 루프 로드 가능성을 가정하고 로더 권한·거부 지연 영향을 점검하세요",
+      "verify": "flow_check_trip_counts() may_goto 건너뛰기 인용과 maintainer 재현·패치 방향이 정해졌는지 스레드를 확인하세요"
+    },
+    {
+      "title": "RV32 BPF JIT tail-call 카운터",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V 32비트 BPF JIT·tail-call·prog 배열을 쓰는 eBPF 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261229170450.1029249-1-utkuerol71@gmail.com/",
+      "if": "RV32에서 prog 배열 빈 슬롯을 반복 tail-call하는 JIT 워크로드를 돌린다면",
+      "do": "v2 패치의 검사·감소 순서 변경과 stable Cc 여부를 백포트 계획에 반영하세요",
+      "verify": "MAX_TAIL_CALL_CNT 소진 후 유효 tail-call 거부 시나리오 인용을 인터프리터 결과와 비교하세요"
+    },
+    {
+      "title": "virtio_net XDP 송신 큐 선택",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "virtio_net·XDP_TX/REDIRECT·가상화 네트워킹 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/20261229175058.577998-1-omermetekaya0@gmail.com/T/#u",
+      "if": "VIRTIO_NET_F_RSS만 있고 MQ 없는 virtio에서 XDP를 attach한다면",
+      "do": "v2의 xdp_queue_pairs 기반 sq 선택·XDP 전용 큐 카운트 수정 병합 전 재현 테스트를 QEMU에서 돌리세요",
+      "verify": "sq[] 범위 밖 접근·tx lock 생략 인용과 netdev watchdog 재현 로그를 원문에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: stmmac: Fix regressions from dedicated safety IRQ support**\n\n2패치 v10 시리즈는 전용 safety IRQ(5c2215167d12) 도입 뒤 회귀를 고칩니다. 패치 1은 QCOM ethqos DMA 리셋 전 SGMII loopback을 pre_reset 훅으로 매번 켜고, 패치 2는 링크 업 전까지 FuSa checker·인터럽트를 끈 뒤 링크 다운 시 다시 비활성화해 safety IRQ 폭주를 막습니다.\n\n영향: PREEMPT_RT에서 safety IRQ 스톰이 dev_close/dev_open 루프로 이어져 워치독 크래시가 SA8797P 재부팅 루프에서 재현됐고, QCOM 경로 DMA 리셋 타임아웃도 별도로 수정되어 stmmac·FuSa·RT 네트워크 스택 사용자에게 직접적입니다.\n\n> Patch 2 fixes a watchdog crash on PREEMPT_RT kernels caused by an IRQ storm on the dedicated safety IRQ line.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261229-stmmac-safety-fixes-v10-0-c83c5d9a2db0@oss.qualcomm.com/)\n\n**riscv, bpf: Do not count a NULL-slot tail call in the RV32 JIT**\n\nRV32 eBPF JIT의 emit_bpf_tail_call()이 NULL progmap 슬롯 검사 전에 tail-call 카운터를 소비하던 순서를, 인터프리터와 같이 비어 있지 않은 대상이 확인된 뒤에만 감소하도록 고칩니다. v2는 Fixes 태그를 ebf7f6f0a6cd로 수정하고 stable@vger.kernel.org에 Cc합니다.\n\n영향: prog 배열에 빈 슬롯만 반복 tail-call할 때 JIT은 MAX_TAIL_CALL_CNT를 먼저 소진해 이후 유효한 tail-call을 거부하지만 인터프리터는 계속 실행하는 JIT/인터프리터 불일치가 RV32 BPF 워크로드에서 보이는 회귀입니다.\n\n> after MAX_TAIL_CALL_CNT tail calls to empty slots the JIT refuses a subsequent valid tail call that the interpreter still runs.\n\n[원문 확인](https://lore.kernel.org/bpf/20261229170450.1029249-1-utkuerol71@gmail.com/)\n\n**bpf, x86_32: Mask the shift count for ALU64 shifts by register**\n\nia32 eBPF JIT의 BPF_ALU64 register shift 경로에서 >=32 보정 분기가 마스크되지 않은 %ecx 전체와 비교하던 것을 test $32,%cl로 바꿔 인터프리터의 63 마스크와 맞춥니다. v3는 주석만 (ecx & 63) >= 32 표기로 정리합니다.\n\n영향: 시프트량 64 이상일 때 JIT은 잘못된 >=32 경로로 32비트 시프트 결과를 내고 인터프리터는 값을 유지하는 불일치가 남아 32비트 x86에서 JIT된 BPF 프로그램 검증·백포트 판단에 해당합니다.\n\n> A shift amount of 64 or more therefore diverges: e.g. a left shift by 64 wrongly takes the \">= 32\" path\n\n[원문 확인](https://lore.kernel.org/bpf/20261229174307.1031274-1-utkuerol71@gmail.com/)\n\n**[BUG] bpf: loops accepted via scalar evolution have no runtime bound (soft lockup, unkillable task)**\n\nJames Sawyer 후속 메일은 CAP_BPF만으로는 부족하고 CAP_PERFMON도 필요하며, master(ec4bfec84a86)에서도 scalar evolution이 루프 trip count 2147483647을 허용해 soft lockup·SIGKILL 후에도 태스크가 살아 있는 재현을 갱신합니다.\n\n영향: flow_check_trip_counts()가 BPF_MAX_TRIPS 이하 trip index의 may_goto 검사를 건너뛰고 중첩 루프가 곱해져 verifier가 사실상 무한 루프를 로드할 수 있어, 보고에 따르면 특권 조합에서 DoS·관측 불가 hang이 가능할 수 있습니다(신뢰도 medium).\n\n> flow_check_trip_counts() skips may_goto when a loop's trip index is at most BPF_MAX_TRIPS (2^32).\n\n[원문 확인](https://lore.kernel.org/bpf/DU4P194MB29713496AC66F223B720C833A721A@DU4P194MB2971.EURP194.PROD.OUTLOOK.COM/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**virtio_net: fix XDP send queue selection**\n\n2패치 v2는 VIRTIO_NET_F_RSS만 있고 MQ가 없을 때 XDP 전용 큐 수를 세지 않게 하고, virtnet_xdp_get_sq()가 curr_queue_pairs 대신 xdp_queue_pairs로 전용 큐 유무를 판별해 잘못된 sq[] 인덱스·락 생략을 막습니다.\n\n영향: RSS-only virtio에서 XDP attach 시 watchdog·KASAN slab-out-of-bounds가 QEMU에서 재현돼 virtio XDP_TX·REDIRECT 사용자에게 런타임 안정성과 올바른 TX 큐 선택이 중요합니다.\n\n> It then picks sq[curr_queue_pairs + cpu], past the end of the array, and does so without the tx lock.\n\n[원문 확인](https://lore.kernel.org/bpf/20261229175058.577998-1-omermetekaya0@gmail.com/T/#u)\n\n**selftests/bpf: Link sign-file with CRYPTO_LIBS**\n\nBPF selftest Makefile이 sign-file과 bpftool이 동일한 CRYPTO_LIBS(기본 pkg-config libcrypto)로 링크되게 하고, bpftool sub-make에 CRYPTO_LIBS를 명시 전달합니다. v2는 환경 변수가 bpftool := 규칙에 덮이지 않게 BPFTOOL_CRYPTO를 추가합니다.\n\n영향: 호스트(OpenSSL 4)에서 빌드한 sign-file이 VM(OpenSSL 3)에서 libcrypto.so.4 부재로 실패해 signed_loader·verify_pkcs7_sig가 깨졌고, 정적 libcrypto 링크로 CI·로컬 VM 불일치를 줄이는 변경입니다.\n\n> ./sign-file: error while loading shared libraries: libcrypto.so.4: cannot open shared object file\n\n[원문 확인](https://lore.kernel.org/bpf/20261229175902.1360428-1-vineet.gupta@linux.dev/)\n\n**selftests/ftrace: Add fprobe module unload filter leak and syntax tests**\n\nftrace selftest에 모듈 언로드 시 entry/return fprobe가 동시에 켜진 상태·와일드카드 mixed fprobe 비활성화 후 커널 필터 IP 누수가 없는지 검사하고, dynamic_events SYM%return 삭제·bare %return 거부를 추가합니다.\n\n영향: fprobe/teardown 시 enabled_functions 필터가 남으면 동적 추적·BPF adjacent 관측 경로의 신뢰성과 리소스 누수 위험이 커져 tracing selftest 확장은 회귀 방지에 직접적입니다.\n\n> test disabling a wildcard fprobe (simple_*) that spanned kernel and module functions after unloading the module to ensure core-kernel filter entries do not leak.\n\n[원문 확인](https://lore.kernel.org/bpf/20261229155540.78182-26-mhiramat@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "riscv, bpf: Do not count a NULL-slot tail call in the RV32 JIT",
+      "url": "https://lore.kernel.org/bpf/20261229170450.1029249-1-utkuerol71@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: stmmac: Fix regressions from dedicated safety IRQ support",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261229-stmmac-safety-fixes-v10-0-c83c5d9a2db0@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf, x86_32: Mask the shift count for ALU64 shifts by register",
+      "url": "https://lore.kernel.org/bpf/20261229174307.1031274-1-utkuerol71@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "selftests/bpf: Link sign-file with CRYPTO_LIBS",
+      "url": "https://lore.kernel.org/bpf/20261229175902.1360428-1-vineet.gupta@linux.dev/",
+      "note": "thread"
+    },
+    {
+      "title": "vmtest #563 — sign-file libcrypto.so.4 host/VM mismatch",
+      "url": "https://github.com/kernel-patches/vmtest/issues/563",
+      "note": "article"
+    },
+    {
+      "title": "virtio_net: fix XDP send queue selection",
+      "url": "https://lore.kernel.org/bpf/20261229175058.577998-1-omermetekaya0@gmail.com/T/#u",
+      "note": "thread"
+    },
+    {
+      "title": "selftests/ftrace: Add fprobe module unload filter leak and syntax tests",
+      "url": "https://lore.kernel.org/bpf/20261229155540.78182-26-mhiramat@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "[BUG] bpf: loops accepted via scalar evolution have no runtime bound",
+      "url": "https://lore.kernel.org/bpf/DU4P194MB29713496AC66F223B720C833A721A@DU4P194MB2971.EURP194.PROD.OUTLOOK.COM/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-29T18:32:45.752Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

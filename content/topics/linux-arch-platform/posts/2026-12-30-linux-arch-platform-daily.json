@@ -1,0 +1,113 @@
+{
+  "id": "2026-12-30-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-30 riscv 보안·BPF — 아키텍처·플랫폼",
+  "headline": "riscv64 kprobe W^X 복구, RV32 eBPF JIT 두 건, crashkernel 부트 hang, SM8650 IOMMU·KHO 호환 갱신이 메일에 올라왔습니다.",
+  "date": "2026-12-30",
+  "summary": "execmem 통합 이후 riscv kprobe XOL 페이지의 linear alias RW 문제와 arm64 crashkernel 예약 무한 루프가 보안·부트 안정성 이슈로 제기됐습니다. RV32 BPF JIT는 인터프리터와 어긋나는 시프트·tail call 버그 수정안이 이어졌고, Qualcomm SM8650 MDSS와 KHO bootmem rename 호환도 플랫폼 담당자가 추적할 항목입니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "riscv: kprobes XOL 페이지 set_memory_rox()",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "riscv64 CONFIG_STRICT_MODULE_RWX·kprobes·동적 코드 할당(execmem) 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261229111441.7479-1-lty2wxm@gmail.com/",
+      "if": "riscv64에서 CONFIG_STRICT_MODULE_RWX와 kprobes·execmem 경로를 유지보수한다면",
+      "do": "generic execmem_alloc(EXECMEM_KPROBES)만 쓸 때 생기는 writable direct-map alias를 인지하고 alloc_insn_page() 복원 패치의 mainline·stable 반영을 추적하세요",
+      "verify": "kprobe 등록 후 kernel_page_tables에서 vmalloc RX와 linear mapping RW 불일치가 사라졌는지 lore 스레드와 arm64 동종 수정을 대조해 확인하세요"
+    },
+    {
+      "title": "crash: crashkernel low/high 한계 동일 시 dead loop",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "arm64/riscv kexec·KHO·crashkernel 예약 및 메모리 존 설정 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261229111153.56105-1-fparola@amazon.de/",
+      "if": "crashkernel= 예약과 KHO handover 부팅을 arm64에서 운영한다면",
+      "do": "low 예약 실패 후 high 재시도가 CRASH_ADDR_LOW_MAX와 CRASH_ADDR_HIGH_MAX가 같을 때 무한 루프에 빠지지 않도록 패치 반영 여부를 stable 백포트 목록에서 확인하세요",
+      "verify": "DMA 존 없는 arm64·KHO·제한된 scratch 메모리 구성에서 Initmem 이후 hang이 재현되지 않는지 테스트하세요"
+    },
+    {
+      "title": "riscv32 BPF JIT ALU64 시프트량 마스크",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "riscv32 RV32G eBPF JIT·BPF 검증/selftest 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261229154748.1022517-1-utkuerol71@gmail.com/",
+      "if": "riscv32 보드에서 eBPF JIT를 켠 네트워킹·관측 프로그램을 배포한다면",
+      "do": "해석기와 달리 시프트량 63 마스크·src==dst clobber 문제를 고친 Fixes(5f316b65e99f) 기준 패치가 포함된 커널을 쓰도록 계획하세요",
+      "verify": "동일 BPF 바이트코드를 JIT on/off로 실행해 64 이상 시프트·동일 레지스터 패턴 결과를 selftest와 대조해 확인하세요"
+    },
+    {
+      "title": "RV32 JIT NULL-slot tail call 카운터",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "riscv32 eBPF JIT·tail call heavy BPF 프로그램 작성자",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261229170450.1029249-1-utkuerol71@gmail.com/",
+      "if": "tail call 배열에 빈 슬롯이 섞인 BPF 체인을 riscv32 JIT에서 돌린다면",
+      "do": "NULL 확인 전 카운터 소모를 막는 수정(Fixes ebf7f6f0a6cd)이 들어간 빌드로 stable 백포트를 추적하세요",
+      "verify": "빈 슬롯으로 MAX_TAIL_CALL_CNT만큼 시도한 뒤 유효 tail call이 JIT에서도 통과하는지 인터프리터와 비교해 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**riscv: kprobes: call set_memory_rox() for kprobe insn page**\n\nCONFIG_STRICT_MODULE_RWX에서 generic execmem_alloc(EXECMEM_KPROBES) 경로만 쓰면 riscv64 kprobe XOL 페이지가 vmalloc 매핑은 RX인데 linear alias는 RW로 남아 W^X가 깨지므로, alloc_insn_page()를 복원해 set_memory_rox()로 직접 매핑을 ROX로 맞춘다.\n\n영향: execmem 통합(4d7b321a9ce0) 이후 riscv에서 kprobe 등록 시 실행 가능 페이지에 쓰기 가능 direct-map alias가 생겨 모듈/하드닝 정책을 추적하는 arm64 동종 수정과 함께 플랫폼·트레이스 담당자가 백포트 여부를 봐야 한다. mainline 병합·stable 태그 시점과 다른 EXECMEM_* 슬롯의 linear-alias 갭은 확인이 필요하다.\n\n> registering a kprobe using an XOL slot (e.g. vfs_read+0x10) adds a 4K RX vmalloc PTE in /sys/kernel/debug/kernel_page_tables while leaving the corresponding linear mapping entry untouched and writable\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261229111441.7479-1-lty2wxm@gmail.com/)\n\n**crash: Fix crash memory reserve dead loop when low and high limits match**\n\ncrashkernel=size[KMG]에서 low 예약 실패 시 high 구간 재시도를 하는데 CRASH_ADDR_LOW_MAX==CRASH_ADDR_HIGH_MAX이면 빈 구간을 무한 재시도해 부트가 멈추므로, high 한계가 low보다 클 때만 재시도하고 아니면 예약을 포기한다.\n\n영향: arm64에서 ZONE_DMA/DMA32 없는 구성이나 KHO로 early 할당이 실패하는 kexec handover 부팅에서 Initmem 이후 hang이 실제로 재현됐으며, riscv64에서 반대 방향은 edb907a61333로 이미 고쳐져 남은 경로를 플랫폼·kdump 담당자가 봐야 한다. mainline·stable 반영과 riscv 동일 fallback 취약 여부는 확인이 필요하다.\n\n> The code detects a failed low memory attempt by checking search_end == CRASH_ADDR_LOW_MAX. This is still true after the retry, so it falls back to high memory again.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261229111153.56105-1-fparola@amazon.de/)\n\n**iommu/arm-smmu-qcom: Add SM8650 MDSS compatible**\n\nQualcomm arm-smmu-qcom 클라이언트 목록에 SM8650 MDSS compatible을 추가해 부팅 시 identity domain이 필요한 디스플레이 스캔아웃 버퍼가 SMMU probe 이후 fault 나지 않게 한다.\n\n영향: Lenovo TB710FU 등 SM8650 태블릿은 패치 없이 부팅 SMMU 활성화 시 bootloader framebuffer scanout이 fault 후 hang한다고 보고돼 arm64 Qualcomm IOMMU bring-up 담당자가 동일 identity-domain 패턴을 따라야 한다. lore 본문·diff 직접 열람이 어려웠다는 수집 메모가 있어 atom excerpt와의 일치는 추가 확인이 필요하다.\n\n> Add the SM8650 MDSS compatible to the clients list, as it also needs an identity domain at boot. Otherwise the scanout of the framebuffer left by the bootloader faults as soon as the SMMU probes, and \n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20261229173903.3088112-1-jambonmcyeah@gmail.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**riscv, bpf: Mask the shift count for ALU64 shifts by register in RV32 JIT**\n\nRV32 eBPF JIT의 BPF_ALU64 시프트(BPF_X)가 해석기처럼 시프트량을 63으로 마스크하지 않아 64 이상에서 분기 경로가 달라지고, src==dst일 때 시프트량 레지스터가 덮어써져 결과가 틀어지므로 scratch에 masked count를 유지한다.\n\n영향: riscv32에서 JIT를 켠 BPF 프로그램이 인터프리터와 다른 산술·동일 레지스터 패턴에서 오동작할 수 있어 네트워킹/관측 BPF를 riscv 보드에 올리는 팀이 stable Fixes(5f316b65e99f) 백포트를 봐야 한다. CI selftest 외 대표 워크로드 재현 사례 공개 여부는 확인이 필요하다.\n\n> The amount is taken straight from the source register and is never masked, while the interpreter masks a 64-bit shift amount with 63.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261229154748.1022517-1-utkuerol71@gmail.com/)\n\n**riscv, bpf: Do not count a NULL-slot tail call in the RV32 JIT**\n\nRV32 JIT emit_bpf_tail_call()이 NULL 슬롯 검사 전에 tail-call 카운터를 소모해, 빈 슬롯으로 MAX_TAIL_CALL_CNT번 시도하면 이후 유효 tail call을 JIT가 거부하지만 해석기는 계속 실행한다; NULL 확인 뒤에만 decrement하도록 s390/ppc64 수정과 맞춘다.\n\n영향: tail call 배열에 빈 엔트리가 섞인 BPF 맵/프로그램 체인은 riscv32 JIT에서 조기 차단되어 프로덕션 네트워크 스택 동작이 인터프리터/JIT 간 어긋날 수 있어 Fixes(ebf7f6f0a6cd) 기준 stable 백포트를 추적해야 한다.\n\n> emit_bpf_tail_call() decrements the tail call counter before it checks whether the target slot is populated, so a tail call to an empty slot still consumes one of MAX_TAIL_CALL_CNT.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261229170450.1029249-1-utkuerol71@gmail.com/)\n\n**kho: compatible string and warning for the bootmem rename**\n\nKHO bootmem 속성 rename에 맞춰 KHO_FDT_COMPATIBLE를 kho-v5로 올리고, linux,kho-fdt만 있고 linux,kho-bootmem이 없으면 경고를 낸다; v7.4(kho-v4)와 상호 live update는 양방향 거부된다.\n\n영향: KHO/live update를 arm64·x86에서 운영하는 팀은 패치 전후 커널 간 handover 상태 호환과 v7.3↔패치 간 silent state loss를 migration 계획에 넣어야 하며 riscv는 아직 실기 테스트가 없다. v7.4와 패치 커널 간 live update 거부는 스레드 주장이며 riscv·v7.3 롤백 state loss는 확인이 필요하다.\n\n> Tested on v7.4 with the liveupdate selftest luo_kexec_simple, on QEMU arm64 (virt, TCG) and x86_64 (KVM), three runs each\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261229150506.1644-1-kazuruuni@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "riscv: kprobes: call set_memory_rox() for kprobe insn page",
+      "url": "https://lore.kernel.org/linux-riscv/20261229111441.7479-1-lty2wxm@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv, bpf: Mask the shift count for ALU64 shifts by register in RV32 JIT",
+      "url": "https://lore.kernel.org/linux-riscv/20261229154748.1022517-1-utkuerol71@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv, bpf: Do not count a NULL-slot tail call in the RV32 JIT",
+      "url": "https://lore.kernel.org/linux-riscv/20261229170450.1029249-1-utkuerol71@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "crash: Fix crash memory reserve dead loop when low and high limits match",
+      "url": "https://lore.kernel.org/linux-riscv/20261229111153.56105-1-fparola@amazon.de/",
+      "note": "thread"
+    },
+    {
+      "title": "iommu/arm-smmu-qcom: Add SM8650 MDSS compatible",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20261229173903.3088112-1-jambonmcyeah@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "kho: compatible string and warning for the bootmem rename",
+      "url": "https://lore.kernel.org/linux-riscv/20261229150506.1644-1-kazuruuni@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-29T18:35:31.101Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

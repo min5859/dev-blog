@@ -1,0 +1,158 @@
+{
+  "id": "2026-12-30-linux-distro-stable-daily",
+  "topic": "linux-distro-stable",
+  "title": "2026-12-30 virtio·TC race — 배포 stable",
+  "headline": "virtgpu suspend UAF·TC qdisc teardown race·hibernate 교착 등 stable 큐 후보가 lore에 올라왔고, 5.10·5.15 LTS는 kernel.org 공식 EOL 상태입니다.",
+  "date": "2026-12-30",
+  "summary": "virtio-gpu suspend, net/sched SFQ teardown, PM hibernate 교착, RV32 eBPF JIT, mwifiex AP 모드 등 stable 백포트 제안이 이번 수집에 포함됐습니다. 5.10.276·5.15.227 최종 longterm EOL은 LKML·changelog 공지로 확인됩니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "drm/virtio: suspend 중 virtqueue 삭제 race",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "virtio-gpu·가상화 플랫폼 stable 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/stable/20261229170049.3268035-3-wahidzk0091@gmail.com/",
+      "if": "virtio-gpu suspend·hibernate를 쓰는 VM·ChromeOS류 이미지를 stable 라인으로 유지한다면",
+      "do": "virtgpu suspend 경로 패치의 stable 수락 여부를 lore 스레드를 추적하고, 수락 전에는 게스트 GPU 드라이버 UAF 클래스 노출을 전제로 백포트 일정을 잡으세요",
+      "verify": "stable 스레드에서 drain 후 stopped 플래그·RCU grace period·worker flush 뒤 virtqueue 제거 논의를 원문으로 확인하세요"
+    },
+    {
+      "title": "net/sched: qdisc destroy-time timer·backlog race",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "TC/qdisc·네트워크 네임스페이스 운영·stable net 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/stable/SER-QDTR.v2.r0.20261229113907@mojatatu.com/",
+      "if": "netns teardown·qdisc graft·교체가 잦은 호스트·컨테이너 네트워킹을 운영한다면",
+      "do": "SER-QDTR v2 시리즈의 stable cherry-pick 범위를 추적하고, syzbot이 보고한 KCSAN race 클래스가 내 stable 브랜치에 포함됐는지 changelog를 대조하세요",
+      "verify": "graft 이후 SFQ perturbation 타이머·child backlog RCU walk 경합 수정 주장을 lore와 syzbot 링크에서 확인하세요"
+    },
+    {
+      "title": "PM: sleep: dpm_prepare() 이후 장치 추가 교착",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PM/hibernate·USB 플랫폼 stable 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/stable/179789462207.15228.13611865095687990943@gmail.com/",
+      "if": "hibernate·s2idle와 USB 핫플러그가 함께 쓰이는 데스크톱·서버 이미지를 패키징한다면",
+      "do": "6.18+ regression이 stable 큐에 들어가는지 모니터하고, 논의 중인 device_pm_add() complete_all() 대안과 최종 채택안을 LKML에서 확인하세요",
+      "verify": "QEMU preallocation 중 USB 연결 시 v7.4 재현 스레드와 패치 스레드 인용을 원문에서 대조하세요"
+    },
+    {
+      "title": "wifi: mwifiex: AP 모드 그룹 프레임 TID 분리",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "mwifiex·임베디드 Wi-Fi AP stable 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/stable/20261229181114.21383-1-gvalkov@gmail.com/",
+      "if": "88W8887 mwifiex SDIO AP에서 브로드캐스트 폭주 시 스테이션 unreachable이 보고된다면",
+      "do": "그룹 주소 프레임 TID 3·BlockAck 미설정 수정의 stable 수락 전까지 브로드캐스트 부하를 완화할 운영 조치를 검토하세요",
+      "verify": "TID 0 BlockAck 창 밀림으로 유니캐스트 drop 주장과 overnight ping 수치를 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "**Linux 5.10.276 longterm · EOL**\n\n5.10.276은 5.10.y 마지막 공식 릴리스로, 모듈 ELF e_shstrndx OOB, VFIO read-only mmap 권한 상승 방지, USB io_edgeport UAF 등 260건이 마지막으로 백포트됩니다.\n\n영향: kernel.org 5.10.y가 EOL이므로 이 라인에 남는 배포는 upstream stable만으로는 동일 버전 트리 보안 유지가 끊깁니다.\n\n> Note, this is the LAST 5.10.y kernel release. The 5.10.y kernel tree is now end-of-life.\n\n[원문 확인](https://lkml.iu.edu/hypermail/linux/kernel/2612.0/00234.html)\n\n**Linux 5.15.227 longterm · EOL**\n\n5.15.227은 5.15.y 최종 longterm으로, VFIO mmap 권한 상승 방지, TCP Fast Open listener NULL 역참조, USB io_edgeport UAF 등 313건이 마지막 백포트됩니다.\n\n영향: 다수 배포 기준이었던 5.15 LTS가 EOL되어 동일 메이저 라인은 kernel.org stable 흐름에서 이탈합니다.\n\n> Note, this is the LAST 5.15.y kernel release that will happen.\n\n[원문 확인](https://lkml.iu.edu/hypermail/linux/kernel/2612.0/00246.html)\n\nAndroid GKI 등 벤더별 5.10 연장 지원 정책은 별도 확인이 필요합니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net/sched: fix qdisc destroy-time timer and backlog races**\n\nqdisc graft 후 teardown 시 SFQ perturbation 타이머와 reset이 겹치거나, 교체된 child qdisc backlog을 RCU walk로 건드리며 깨지던 두 경합을 SFQ 전용 lock과 sleeping-root lock 아래 drain/reset으로 고칩니다.\n\n영향: netns teardown·qdisc 교체가 잦은 호스트·컨테이너 네트워킹은 syzbot이 본 클래스의 corruption·KCSAN race가 stable 라인에도 백포트 대상입니다.\n\n> This series fixes two related teardown races after commit 47e8dbb6e763\n\n[원문 확인](https://lore.kernel.org/stable/SER-QDTR.v2.r0.20261229113907@mojatatu.com/)\n\nHTB offload 경로는 시리즈 범위 밖이며 v2의 stable 브랜치 수락 여부는 아직 확인하지 못했습니다.\n\n**PM: sleep: Fix deadlock on devices added after dpm_prepare()**\n\nhibernation 이미지 preallocation 이후 dpm_prepare() 뒤에 추가된 USB 등 장치 때문에 부모가 dpm_suspend_late에서 completion을 영원히 기다리던 교착을, device_pm_add()에서 complete_all()을 호출해 transition 대상이 아닌 장치에서 대기하지 않게 합니다.\n\n영향: hibernate·s2idle를 쓰는 데스크톱·서버 배포는 6.18+ regression이 stable 큐에 들어가는지 추적해야 동결 중 USB 핫플러그로 시스템이 멈추는 장애를 피할 수 있습니다.\n\n> Call complete_all() from device_pm_add(), so that nobody blocks on a device which is not handled by the transition in progress.\n\n[원문 확인](https://lore.kernel.org/stable/179789462207.15228.13611865095687990943@gmail.com/)\n\n> I can reproduce the hang with v7.4 in QEMU by connecting a USB device during preallocation (4 of 4 attempts)\n\n[원문 확인](https://lore.kernel.org/stable/179856790261.2757898.15253633021806116856@geekplace.eu/)\n\nRafael 쪽 device_pm_sleep_init() complete_all() 대안 논의와 미등록 consumer 대기 케이스는 패치만으로는 남을 수 있어 확인이 필요합니다.\n\n**net: phylink: Stop PCS polling synchronously during reconfiguration**\n\nphylink가 polled SGMII에서 non-polled 2500BASEX로 바뀔 때 PCS 폴링 타이밍 이슈를, stable 백포트 패치가 동기적으로 폴링을 멈추도록 제안합니다.\n\n영향: phylink PCS reconfiguration을 백포트하는 배포는 maintainer가 커밋 메시지·버그 설명을 더 요구하는 만큼 stable 수락 전 리스크·근거 재검토가 필요할 수 있습니다.\n\n물리 하드웨어·커널 selftest 없이 QEMU 관측만 제시된 상태이며, 인용 검증이 실패한 문장은 본문에서 단정하지 않았고 stable@vger 수락 여부는 미확인입니다.\n\n[원문 확인](https://lore.kernel.org/stable/ac8f34fd-4bfb-4cbe-a4e0-62684d1ab42e@lunn.ch/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/virtio: stop the queues before deleting them on suspend**\n\nvirtgpu suspend 시 큐를 drain한 뒤에도 completion이 새 명령을 넣어 삭제·리셋 중인 virtqueue를 worker가 쓸 수 있던 경로를, drain 후 큐를 stopped로 막고 RCU grace period·worker flush 뒤 virtqueue를 제거하도록 고칩니다.\n\n영향: virtio-gpu suspend/hibernate를 쓰는 VM·ChromeOS류 이미지는 stable 백포트 전까지 게스트 GPU 드라이버 UAF·use-after-free 클래스 결함에 노출될 수 있습니다.\n\n> A worker can then use a virtqueue which is being reset or deleted.\n\n[원문 확인](https://lore.kernel.org/stable/20261229170049.3268035-3-wahidzk0091@gmail.com/)\n\n코드 리뷰로 발견됐으며 작성자는 재현하지 못했다고 명시했고, 어느 stable 브랜치에 수락될지는 아직 공지되지 않았습니다.\n\n**riscv, bpf: Do not count a NULL-slot tail call in the RV32 JIT**\n\nRV32 eBPF JIT가 빈 tail-call 슬롯에서도 tail-call 카운터를 소모해, 인터프리터는 허용하는 유효 tail call을 JIT가 조기에 거부하던 문제를 s390·powerpc64와 같이 NULL 확인 후에만 카운터를 줄이도록 맞춥니다.\n\n영향: RV32(32비트 RISC-V)에서 JIT=eBPF 워크로드를 쓰는 배포는 stable 백포트 없이 인터프리터 대비 silent semantic divergence가 남습니다.\n\n> a tail call to an empty slot still consumes one of MAX_TAIL_CALL_CNT\n\n[원문 확인](https://lore.kernel.org/stable/20261229170450.1029249-1-utkuerol71@gmail.com/)\n\n어느 stable 브랜치에 cherry-pick될지는 stable maintainer 응답을 아직 확인하지 못했습니다.\n\n**wifi: mwifiex: use a separate TID for group-addressed frames in AP mode**\n\n88W8887 AP 모드에서 브로드캐스트를 TID 0 QoS로 내보내며 스테이션 TID 0 BlockAck 창이 밀려 ESP32 등이 유니캐스트를 버리던 문제를, 그룹 주소 프레임을 BlockAck 없는 TID 3으로 보내도록 바꿉니다.\n\n영향: mwifiex SDIO AP(특히 88W8887)를 쓰는 임베디드 라우터·게이트웨이는 stable 수정 없이 브로드캐스트 폭주 시 스테이션이 수 분 unreachable할 수 있습니다.\n\n> the window jumps forward and the station drops all unicast frames as old\n\n[원문 확인](https://lore.kernel.org/stable/20261229181114.21383-1-gvalkov@gmail.com/)\n\nhost MLME 경로(uap_cmd.c)는 작성자가 테스트하지 않았다고 명시했으며, stable 브랜치 수락 시각은 아직 확인하지 못했습니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "Linux 7.3.11 ChangeLog",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.11",
+      "note": "changelog"
+    },
+    {
+      "title": "Greg Kroah-Hartman 7.3.11 공지",
+      "url": "https://lkml.iu.edu/hypermail/linux/kernel/2612.2/18336.html",
+      "note": "article"
+    },
+    {
+      "title": "drm/virtio suspend virtqueue stable 스레드",
+      "url": "https://lore.kernel.org/stable/20261229170049.3268035-3-wahidzk0091@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Linux 5.10.276 ChangeLog",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.10.276",
+      "note": "changelog"
+    },
+    {
+      "title": "5.10.y EOL 공지",
+      "url": "https://lkml.iu.edu/hypermail/linux/kernel/2612.0/00234.html",
+      "note": "article"
+    },
+    {
+      "title": "Linux 5.15.227 ChangeLog",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.15.227",
+      "note": "changelog"
+    },
+    {
+      "title": "5.15.y EOL 공지",
+      "url": "https://lkml.iu.edu/hypermail/linux/kernel/2612.0/00246.html",
+      "note": "article"
+    },
+    {
+      "title": "RV32 eBPF JIT tail-call stable 스레드",
+      "url": "https://lore.kernel.org/stable/20261229170450.1029249-1-utkuerol71@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net/sched qdisc destroy races v2",
+      "url": "https://lore.kernel.org/stable/SER-QDTR.v2.r0.20261229113907@mojatatu.com/",
+      "note": "thread"
+    },
+    {
+      "title": "syzbot KCSAN fq_pie_reset / pie_calculate_probability",
+      "url": "https://syzkaller.appspot.com/bug?extid=00f5a4ef4bcb8f4d19f1",
+      "note": "article"
+    },
+    {
+      "title": "PM sleep dpm_prepare deadlock stable 스레드",
+      "url": "https://lore.kernel.org/stable/179789462207.15228.13611865095687990943@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "PM hibernate QEMU USB 재현 스레드",
+      "url": "https://lore.kernel.org/stable/179856790261.2757898.15253633021806116856@geekplace.eu/",
+      "note": "thread"
+    },
+    {
+      "title": "phylink PCS polling stable 스레드",
+      "url": "https://lore.kernel.org/stable/ac8f34fd-4bfb-4cbe-a4e0-62684d1ab42e@lunn.ch/",
+      "note": "thread"
+    },
+    {
+      "title": "mwifiex AP TID stable 스레드",
+      "url": "https://lore.kernel.org/stable/20261229181114.21383-1-gvalkov@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Linux 6.18.71 ChangeLog",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.71",
+      "note": "changelog"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-29T18:29:37.203Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
