@@ -1,0 +1,81 @@
+{
+  "id": "2026-12-31-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2026-12-31 stmmac·BPF ringbuf — Perf·RT",
+  "headline": "stmmac safety IRQ v11이 PREEMPT_RT 워치독 크래시 회귀를 잡고, BPF overwrite 링버퍼용 record API가 libbpf에 올라왔습니다.",
+  "date": "2026-12-31",
+  "summary": "Qualcomm이 net v11 2패치로 dedicated safety IRQ 이후 DMA 타임아웃과 IRQ 스톰을 정리했고, bpf-next v3는 overwrite 링버퍼를 콜백 없이 안전히 읽을 record API를 제안합니다. net·bpf-next 머지 전 각 스레드 원문을 확인하는 것이 좋습니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "perf",
+    "eBPF"
+  ],
+  "highlights": [
+    {
+      "title": "stmmac: dedicated safety IRQ 회귀 v11",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·stmmac/dwmac-qcom·FuSa safety IRQ·Qualcomm Ethqos 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "if": "PREEMPT_RT에서 QCOM ethqos 전용 safety IRQ와 SA8797P 재부팅 루프 테스트를 다루는 경우",
+      "do": "v11 2패치 시리즈를 추적하고 net 트리 머지 전 DMA 리셋·IRQ·NAPI 순서 변경이 보드에서 재현되지 않는지 검증하세요",
+      "verify": "cover letter에서 IRQ 스톰·워치독 크래시와 패치별 수정 범위를 원문 스레드로 확인하세요"
+    },
+    {
+      "title": "BPF ring buffer record API (bpf-next v3)",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "libbpf·BPF ringbuf·고속 트레이싱/관측 사용자 공간 도구 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/cover.1798645332.git.memxor@gmail.com/",
+      "if": "BPF_F_RB_OVERWRITE 링버퍼로 고속 eBPF·perf 관측 도구를 설계하는 경우",
+      "do": "ring__next·ring__invalidated·ring_buffer__wait 등 record API 초안과 패치 1–2 커널 수정을 selftest와 함께 검토하세요",
+      "verify": "overwrite 모드에서 콜백 소비 한계와 ring__invalidated() 동작 설명을 cover letter에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: stmmac: Fix regressions from dedicated safety IRQ support**\n\n2패치 net v11 시리즈는 전용 safety IRQ(5c2215167d12) 이후 회귀를 고칩니다. 패치 1은 QCOM ethqos에서 safety 복구 시 연속 dev_close/dev_open() 사이 런타임 resume 없이 SGMII loopback이 꺼진 채 DMA 리셋되던 타임아웃을 pre_reset 훅으로 매 리셋 전 loopback을 켜 해결하고, 패치 2는 링크 업 전까지 FuSa checker·인터럽트를 비활성화·드레인한 뒤 링크 다운 시 다시 끄며 __stmmac_open()에서 IRQ·NAPI·DMA 순서를 stmmac_resume()과 맞춥니다.\n\n영향: PREEMPT_RT에서 전용 safety IRQ 스톰이 dev_close/dev_open 루프로 이어져 SA8797P 재부팅 루프 테스트에서 워치독 크래시가 재현됐고, 단일 IRQ 모드 오버헤드·레거시 GMAC RX 웨지 위험을 Sashiko 리뷰에 맞춘 v11 정리가 net 트리 머지 전 검증 포인트입니다.\n\n> Patch 2 fixes a watchdog crash on PREEMPT_RT kernels caused by an IRQ storm on the dedicated safety IRQ line.\n\n> Patch 2: start phylink after enabling NAPI and DMA interrupts in __stmmac_open(), matching stmmac_resume()\n\n> v11 will keep stmmac_vlan_restore() before stmmac_request_irq() as upstream and call phylink_start() after stmmac_enable_all_dma_irq()\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/)\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/CAPTcHHT3D+s0QMSSuCNL4J9UwgM+BvQJxWxX6ETSsDv1Qs8bzw@mail.gmail.com/)\n\nnet 트리 머지 시점과 dwmac-intel에서 safety_feat_cfg=0의 적극 비활성 의미 변경은 확인이 필요합니다. stmmac_xdp_set_prog() 경로·드레인/ISR 경쟁에 대한 후속 패치 여부도 아직 불명확합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**Ring Buffer Record API**\n\nbpf-next v3 10패치는 BPF_F_RB_OVERWRITE용 커널 순서·가독성 수정(패치 1–2)과 libbpf record API(ring__next/ring__release/ring__invalidated, ring__new, ring_buffer__wait) 및 selftest를 추가해 콜백 없이 레코드를 순회·검증할 수 있게 합니다.\n\n영향: 고속 eBPF/perf 관측에서 overwrite 링버퍼는 소비자가 느릴 때 레코드가 덮이므로 콜백 기반 소비로는 안전하지 않고, record API와 ring__invalidated()는 RT·고부하 환경의 사용자 공간 트레이싱 도구 설계에 직접 영향을 줍니다.\n\n> a record can be overwritten while it is being read, which callback-based consumption cannot handle safely.\n\n> Patches 1-2 are kernel fixes for overwrite mode; they don't depend on the rest of the series.\n\n> ring__invalidated() is for overwritable ring buffers. It returns true if the record last returned by ring__next() may have been overwritten.\n\n[원문 확인](https://lore.kernel.org/bpf/cover.1798645332.git.memxor@gmail.com/)\n\nbpf-next 머지 일정과 32-bit libbpf의 EOPNOTSUPP 제한이 배포 도구에 미치는 영향은 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "stmmac safety fixes v11 cover letter",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac v11 phylink/IRQ 순서 작성자 회신",
+      "url": "https://lore.kernel.org/linux-rt-devel/CAPTcHHT3D+s0QMSSuCNL4J9UwgM+BvQJxWxX6ETSsDv1Qs8bzw@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Ring Buffer Record API cover letter",
+      "url": "https://lore.kernel.org/bpf/cover.1798645332.git.memxor@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-30T18:41:33.511Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

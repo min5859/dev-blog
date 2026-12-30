@@ -1,0 +1,136 @@
+{
+  "id": "2026-12-31-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2026-12-31 RISC-V uaccess — 아키·플랫폼",
+  "headline": "태그드 주소 ABI에서 uaccess 경로 보안 수정, KVM IMSIC·TI PTP 회귀 패치, RISC-V PMU 재시작 로직 개선이 리뷰 중입니다.",
+  "date": "2026-12-31",
+  "summary": "RISC-V는 태그드 포인터·KVM AIA·SBI PMU·selftest 스킵이 겹치며 uaccess와 가상화 경로가 주목받습니다. ARM 쪽은 ICSS-IEP PTP 데드락, Qualcomm X1E IOMMU quirk, Variscite DART-MX952 DT 시리즈가 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "RISC-V",
+    "ARM64",
+    "플랫폼"
+  ],
+  "highlights": [
+    {
+      "title": "riscv: uaccess 태그 비트만 제거",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "RISC-V tagged address ABI·uaccess·COMPAT 32비트 사용자 공간 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261230-p-20-v2-1-d8b020396058@akamai.com/",
+      "if": "RISC-V에서 tagged address ABI·Sv57/PMLEN=16·COMPAT 사용자 공간 복사 경로를 유지한다면",
+      "do": "v2 __uaccess_addr() 시리즈와 stable 백포트 영향 범위를 우선 검토하세요",
+      "verify": "syzbot 시리즈와 lore 스레드에서 access_ok 이후 실제 접근 주소 불일치 시나리오를 확인하세요"
+    },
+    {
+      "title": "RISC-V KVM VS-file locality와 HGEIE/HGEIP",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V KVM·AIA/IMSIC·vCPU migration 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261230-aia_imsic_put_fixup-v2-1-f3ce03d0cb90@kernel.org/",
+      "if": "IMSIC put/runnable과 vCPU migration을 멀티하트에서 다룬다면",
+      "do": "vsfile_cpu와 smp_processor_id() 비교 후 CSR 접근하는 v2 fixup을 Fixes 873f10cf8e4d 맥락에서 따라가세요",
+      "verify": "스레드에서 잘못된 guest wakeup·불필요 SGEI 시나리오 설명을 읽어보세요"
+    },
+    {
+      "title": "drivers/perf: riscv PMU overflow·CPU PM 재시작",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "RISC-V PMU SBI 드라이버·perf·KVM counter delegation 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/",
+      "if": "RISC-V 보드에서 perf·KVM·CPU PM과 PMU overflow를 함께 측정한다면",
+      "do": "6패치 시리즈와 Atish Patra cdeleg v2·for-next 5789f030ad97 선행 순서를 함께 확인하세요",
+      "verify": "일반 perf stat/record로 놓치기 쉬운 SSE·IRQ overflow 조합 언급을 원문에서 대조하세요"
+    },
+    {
+      "title": "net: ti: icss-iep cap_cmp work 데드락",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "TI ICSS-IEP·PRU Ethernet PTP·linux-arm-kernel 플랫폼 통합 담당",
+      "verifyLink": "https://lists.openwall.net/netdev/2026/12/22/60",
+      "if": "AM62x/AM64x 등에서 ICSS-IEP PTP PPS/perout를 끈다면",
+      "do": "ptp_clk_mutex 안의 cancel_work_sync 경로 수정과 maintainer respin(pincfg_mux 직렬화) 논의를 추적하세요",
+      "verify": "netdev 스레드에서 PPS 비활성화 시 hang 재현 조건을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**riscv: uaccess: only clear the tag bits for user accesses**\n\n태그드 주소 ABI와 Sv57/PMLEN=16 환경에서 untagged_addr()의 부호 확장과 unsafe uaccess의 raw 포인터 사용으로 access_ok() 이후 실제 접근 주소가 달라질 수 있어, 태그 비트만 지우는 __uaccess_addr() 헬퍼를 추가하고 __get_user/__put_user·raw_copy·clear_user·unsafe 접근자에 적용합니다.\n\n영향: RISC-V 플랫폼에서 포인터 마스킹·COMPAT select() 비트맵(compat_get_bitmap umask++)까지 영향해 사용자 공간 복사 경로를 다루는 아키텍처·stable 백포트 담당자가 우선 검토해야 합니다. 실제 포인터 마스킹 하드웨어 재현·머지 일정과 restore_user_shstk() raw 포인터 후속은 확인이 필요합니다.\n\n> With the tagged address ABI, a user access can go to another address than the one that was checked\n\n[원문 확인](https://ci.syzbot.org/series/bbfe79b9-db21-4711-98b1-9c7f0f60720b)\n\n> only clear the tag bits instead of sign-extending the address\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230-p-20-v2-1-d8b020396058@akamai.com/)\n\n**RISC-V: KVM: Check VS-file locality before accessing HGEIE and HGEIP**\n\nIMSIC put/runnable 경로에서 VS-file이 다른 hart에 남은 채 vCPU가 migrate할 때 로컬 HGEI 번호로 HGEIE/HGEIP CSR에 접근하던 버그를, vsfile_cpu와 smp_processor_id()를 비교한 뒤에만 CSR을 건드리도록 고칩니다.\n\n영향: RISC-V KVM AIA/IMSIC를 다루는 플랫폼 담당자에게 잘못된 guest wakeup·불필요한 SGEI/kick이 멀티하트 스케줄링 경합에서 나올 수 있어 Fixes: 873f10cf8e4d 회귀 수정입니다. mainline 머지 시점과 v1 대비 리뷰 반영 완료 여부는 확인이 필요합니다.\n\n> The second put therefore enables wakeups for Y. A pending interrupt in Y's VS-file can now cause an unnecessary SGEI\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230-aia_imsic_put_fixup-v2-1-f3ce03d0cb90@kernel.org/)\n\n> Set HGEIE only if vsfile_cpu matches smp_processor_id()\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230-aia_imsic_put_fixup-v2-1-f3ce03d0cb90@kernel.org/)\n\n**net: ti: icss-iep: avoid deadlock when cancelling cap_cmp work**\n\nTI icss-iep에서 PPS/perout 비활성화 시 ptp_clk_mutex를 잡은 채 cancel_work_sync()를 호출해 cap_cmp work와 교차 데드락이 나던 경로를, IRQ 동기화·work 취소를 mutex 밖으로 빼고 cap_cmp work에 early-exit를 넣는 패치입니다.\n\n영향: AM62x/AM64x 등 ICSS-IEP PTP를 쓰는 ARM 임베디드 보드에서 PPS 끄기 시 hang이 날 수 있어 stable Cc 대상이며, 메인테이너는 별도 enable_lock 없이 ptp->pincfg_mux 직렬화로 respin을 요청했습니다. pincfg_mux만으로 drain 순서를 보장하는 respin 본문과 iperout teardown 관련 별도 버그 여부는 확인이 필요합니다.\n\n> icss_iep_pps_enable(iep, 0) holds iep->ptp_clk_mutex while calling cancel_work_sync(&iep->work)\n\n[원문 확인](https://lists.openwall.net/netdev/2026/12/22/60)\n\n> The PTP core already provides that outer serialization via ptp->pincfg_mux.\n\n[원문 확인](https://lists.openwall.net/netdev/2026/12/30/375)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drivers/perf: riscv: Fix PMU counter restarts after overflow and CPU PM**\n\n6패치 시리즈가 RISC-V SBI PMU에서 overflow·스로틀·KVM 재시작·CPU PM 이후 어떤 카운터를 다시 start할지 판단 로직을 수정하고, SBI START 실패 시 stopped 상태 복원·빈 overflow IRQ 시 일시 정지된 카운터 재개·CPU PM이 멈춘 이벤트만 재시작하도록 합니다.\n\n영향: RISC-V 보드에서 perf stat/record만으로는 놓치기 쉬운 SSE·IRQ overflow 조합과 카운터 위임 시리즈(Atish Patra v2) 위에 쌓이므로 플랫폼 PMU·가상화 성능 측정 담당자가 의존 패치와 함께 봐야 합니다. riscv/for-next 5789f030ad97 및 Atish PMU cdeleg v2 선행 머지 순서는 확인이 필요합니다.\n\n> This series fixes how the RISC-V PMU driver decides which counters to restart after an overflow or a CPU PM transition.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/)\n\n> Routine perf stat and perf record runs can easily miss these combinations.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/)\n\n**iommu/arm-smmu-qcom: use identity mapping for X1E Q6V5 in EL2**\n\n리뷰 스레드에서 arm-smmu-qcom의 qcom_smmu_def_domain_type()가 X1E ADSP/CDSP PAS 클라이언트에 대해 SCM GET_RSCTABLE이 없을 때 IOMMU_DOMAIN_IDENTITY를 쓰도록 하는 변경과, EL2 서술·qcom_pas 헬퍼 대신 qcom_scm 직접 호출·probe 순서 주석을 다듬는 논의가 이어집니다.\n\n영향: X1 Googlebooks 등 EL2 부팅 Qualcomm 플랫폼에서 Q6V5 remoteproc를 upstream으로 올릴 때 필요한 IOMMU 기본 도메인 quirk라 ARM MSM·remoteproc 통합 담당자에게 직접적입니다. iommu.passthrough=1에서 has_iommu 클리어 회귀에 대한 v2 probe 수정 최종 형태 등은 확인이 필요합니다.\n\n> When in EL2 but SCM lacks QCOM_SCM_PIL_PAS_GET_RSCTABLE, we have no choice but to fall back to IOMMU_DOMAIN_IDENTITY.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261228-mica-adsp-v2-2-4605bb83dce9@gmail.com/)\n\n> This is the main quirk required for X1 Googlebooks to work with upstream kernel.\n\n[원문 확인](https://lore-kernel.gnuweeb.org/all/20261228-mica-adsp-v2-1-4605bb83dce9@gmail.com/t/)\n\n**riscv: selftests: Skip pointer masking test when unsupported**\n\n포인터 마스킹 미지원 커널에서 PMLEN 검사는 건너뛰지만 마지막에 실패 처리되던 selftest를, main에서 PR_GET_TAGGED_ADDR_CTRL이 EINVAL이면 전체 테스트를 ksft_exit_skip 하도록 바꿉니다.\n\n영향: Ssnpm 없는 실제 하드웨어(SpacemiT K1 등)와 CI에서 RISC-V ABI selftest가 거짓 실패하지 않게 해 아키텍처 기능 플래그 검증 파이프라인 신뢰도에 영향을 줍니다.\n\n> When the kernel does not support it, the test skips all the PMLEN checks, but then bails out with \"Failed to enable pointer masking\"\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230-pointer-masking-test-skip-v1-1-aad4b1bcf993@gmail.com/)\n\n> Query PR_GET_TAGGED_ADDR_CTRL before setting the test plan, and skip the whole test if it fails with EINVAL.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230-pointer-masking-test-skip-v1-1-aad4b1bcf993@gmail.com/)\n\n**arm64: dts: Add Variscite DART-MX952 and Sonata support**\n\nVariscite DART-MX952 SoM과 Sonata 캐리어용 dt-bindings·DTSI/DTS 3패치를 추가하고 Cortex-M7 Sonata 변형 및 remoteproc memory-region-names 선행 패치 의존을 명시합니다.\n\n영향: i.MX952 기반 Variscite 보드를 upstream DT로 추적하는 ARM64 플랫폼·벤더 보드 통합 담당자에게 부팅·주변장치 묘사의 기준선이 됩니다. memory-region-names 선행 패치 mainline 타이밍과 M7 variant 하드웨어 가용성은 확인이 필요합니다.\n\n> This series adds device tree support for the Variscite DART-MX952 SoM on the Sonata carrier board.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/cover.1798555375.git.stefano.r@variscite.com/)\n\n> Both Sonata DTBs build with W=1 on the base below with those prerequisites applied.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/cover.1798555375.git.stefano.r@variscite.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "syzbot: RISC-V tagged address uaccess series",
+      "url": "https://ci.syzbot.org/series/bbfe79b9-db21-4711-98b1-9c7f0f60720b",
+      "note": "thread"
+    },
+    {
+      "title": "linux-riscv: uaccess tag bits v2",
+      "url": "https://lore.kernel.org/linux-riscv/20261230-p-20-v2-1-d8b020396058@akamai.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-riscv: KVM AIA IMSIC put fixup v2",
+      "url": "https://lore.kernel.org/linux-riscv/20261230-aia_imsic_put_fixup-v2-1-f3ce03d0cb90@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-riscv: RISC-V PMU counter restart series",
+      "url": "https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/",
+      "note": "thread"
+    },
+    {
+      "title": "netdev: icss-iep PPS deadlock report",
+      "url": "https://lists.openwall.net/netdev/2026/12/22/60",
+      "note": "thread"
+    },
+    {
+      "title": "netdev: icss-iep pincfg_mux maintainer reply",
+      "url": "https://lists.openwall.net/netdev/2026/12/30/375",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: arm-smmu-qcom X1E identity mapping",
+      "url": "https://lore-kernel.gnuweeb.org/linux-arm-kernel/20261228-mica-adsp-v2-2-4605bb83dce9@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: X1 Googlebooks Q6V5 quirk cover",
+      "url": "https://lore-kernel.gnuweeb.org/all/20261228-mica-adsp-v2-1-4605bb83dce9@gmail.com/t/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-riscv: pointer masking selftest skip",
+      "url": "https://lore.kernel.org/linux-riscv/20261230-pointer-masking-test-skip-v1-1-aad4b1bcf993@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "linux-arm-kernel: Variscite DART-MX952 Sonata DT cover",
+      "url": "https://lore.kernel.org/linux-arm-kernel/cover.1798555375.git.stefano.r@variscite.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-30T18:44:20.479Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
