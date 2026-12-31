@@ -68,7 +68,7 @@ OCI의 커널 전체 이력 bare 저장소 `/srv/linux-kernel/linux.git`(wiki-pu
   (예전에는 상위 150개만 넣어 v6.12 → v6.18 글에서 745개가 빠졌습니다).
 - 구조체 멤버는 명령에 구조체 이름만 들어가므로, 어느 멤버가 바뀌거나 사라졌는지는 "구조체별로 바뀌거나 사라진 멤버"에 모두 적습니다.
 - Samsung SoC 헤더(`samsung-soc`)도 `primaryAreas`라서 사용처와 관계없이 표에 올립니다.
-- 설명 칸은 일일 파이프라인과 달리 `config/ai-provider.json`의 `adapters.cursor.driverImpactModel`(지금 `claude-sonnet-5-5-medium`)로 씁니다.
+- 설명 칸은 일일 파이프라인과 달리 `config/ai-provider.json`의 `adapters.cursor.driverImpactModel`(지금 `claude-sonnet-5-6-medium`)로 씁니다.
   릴리스마다 한두 번만 부르고 검토 없이 게시되기 때문입니다. 한 번만 다른 모델로 돌리려면 `CURSOR_MODEL`을 줍니다.
 - "빌드 실패" 행의 설명은 이유 다음에 드라이버가 고칠 일을 한 문장 덧붙입니다. 할 일은 표의 전후 시그니처에서만 끌어내고,
   인자는 위치가 아니라 타입으로 가리킵니다. 영향 칸을 되풀이하는 문장("그대로 빌드된다", "빌드되지 않는다")은 가드가 지웁니다.
