@@ -1,0 +1,118 @@
+{
+  "id": "2027-01-01-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2027-01-01 RISC-V PMU·Clang — 아키텍처·플랫폼",
+  "headline": "RISC-V PMU 재시작·Ssqosid 프로브와 Clang 모듈 어셈블리 수정이 플랫폼 bring-up·빌드 안정성을 집중 보강합니다.",
+  "date": "2027-01-01",
+  "summary": "RISC-V 쪽에서는 SBI PMU overflow·CPU PM 이후 카운터 재시작, IOMMU HPM v21, Ssqosid·srmcfg 불일치, Clang 모듈 .S 빌드가 메일링 리스트에서 동시에 논의됐습니다. arm64는 crc-t10dif PMULL 경로에서 tbl 기반 바이트 역순으로 Cortex 계열 벤치 이득이 제시됐습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "RISC-V SBI PMU overflow·CPU PM 이후 카운터 재시작",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V PMU SBI 드라이버·perf·KVM counter delegation 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/",
+      "if": "RISC-V에서 perf stat/record만 돌리며 KVM·overflow·스로틀·CPU PM 조합을 추적한다면",
+      "do": "v2 7패치 시리즈의 재시작 판단·START 실패·빈 overflow 마스크·RV32/KVM 스냅샷 읽기 경로 변경을 counter delegation v2와 함께 검토하세요",
+      "verify": "cover letter와 패치 diff에서 overflow 후 restart 로직을 원문으로 대조하세요"
+    },
+    {
+      "title": "Ssqosid·srmcfg 접근 불일치 시 부팅 직후 패닉",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V cpufeature·Ssqosid/srmcfg·펌웨어/ISA 불일치 플랫폼 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261231-riscv-ssqosid-probe-v1-1-0de6118995a2@iscas.ac.cn/",
+      "if": "DT/ISA에 Ssqosid가 있으나 S-mode에서 srmcfg가 trap되는 보드를 bring-up한다면",
+      "do": "boot hart srmcfg probe 후 trap 시 Ssqosid 비활성화 패치 적용 여부와 stable 백포트 범위를 확인하세요",
+      "verify": "Lanxin LX500·QEMU ssqosid 확장 테스트 언급과 첫 context switch 패닉 시나리오를 스레드에서 확인하세요"
+    },
+    {
+      "title": "Clang riscv64 모듈 어셈블리 R_RISCV_ALIGN 로드 실패",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "RISC-V Clang 커널 빌드·모듈 로더·btrfs/raid xor 모듈 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261231-b4-riscv-module-asm-norelax-v1-1-90d2f55393b3@iav.lv/",
+      "if": "Clang으로 riscv64 배포 커널·Armbian류 파이프라인에서 xor.ko·btrfs.ko를 로드한다면",
+      "do": "arch/riscv/Makefile의 as-option 폴백(-mno-relax) 수정과 c1f6eff304e4 관련 fixes 맥락을 빌드 로그와 대조하세요",
+      "verify": "5265d55b2146 이후 영향 모듈 목록과 R_RISCV_ALIGN 메시지를 스레드 원문에서 확인하세요"
+    },
+    {
+      "title": "RISC-V IOMMU HPM auxiliary PMU 드라이버 v21",
+      "priority": "중",
+      "impactType": "project",
+      "affectedAudience": "RISC-V IOMMU·perf 이벤트·SiFive/플랫폼 통합 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261231072132.3408333-1-zong.li@sifive.com/",
+      "if": "RISC-V IOMMU 플랫폼에서 DMA/IOMMU 이벤트를 perf로 보려 한다면",
+      "do": "v21의 auxiliary device 자식 드라이버 구조와 v20 IRQ affinity 단일 설정 변경을 probe·cpuhotplug 경로와 함께 추적하세요",
+      "verify": "riscv_iommu_pmu.c 규모와 quadratic affinity 제거 인용을 cover letter에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drivers/perf: riscv: Fix PMU counter restarts after overflow and CPU PM**\n\nv2 7패치 시리즈가 RISC-V SBI PMU에서 overflow·스로틀·KVM 재시작·CPU PM 이후 재시작 대상 판단을 고치고, v1 리뷰 반영으로 START 실패와 일시 정지 구분·빈 overflow 마스크 시 카운터 복구·RV32/KVM 스냅샷 실패 시 읽기 경로 등을 보강합니다.\n\n영향: perf stat/record만으로는 놓치기 쉬운 overflow 조합이 잘못된 카운터 재시작으로 이어져 RISC-V 플랫폼 PMU·가상화 성능 측정 신뢰도에 직접 영향을 주며, counter delegation 선행 시리즈와 함께 봐야 합니다.\n\n> This series fixes how the RISC-V PMU driver decides which counters to restart after an overflow or a CPU PM transition.\n\n> Routine perf stat and perf record runs can easily miss these combinations.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/)\n\n**drivers/perf: riscv: Fix PMU counter restarts (v2 RV32/KVM 읽기 경로)**\n\nv2는 KVM 스냅샷 쓰기 실패 시 읽기 경로 사용과 RV32 고하프 읽기 시 illegal instruction 가능성을 다룹니다.\n\n영향: 가상화·32비트 경로에서 PMU 측정 신뢰도와 직결됩니다.\n\n> Patch 5 uses the regular counter read path if the snapshot write fails. On RV32 this reads both CSR halves.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261231094534.8784-9-zhangzhanpeng.jasper@bytedance.com/)\n\n**riscv: cpufeature: Disable Ssqosid when srmcfg is not accessible**\n\n펌웨어 ISA에 Ssqosid가 있으나 S-mode에서 srmcfg CSR 접근이 trap되면 첫 context switch에서 illegal instruction이 나므로, boot hart에서 srmcfg를 probe해 실패 시 Ssqosid를 비활성화합니다.\n\n영향: DT/ISA 문자열과 실제 CSR 접근 가능성이 어긋난 보드에서 부팅 직후 스케줄러 경로 패닉을 막는 플랫폼 bring-up·stable 회귀 수정입니다.\n\n> If the firmware lists Ssqosid but S-mode cannot access srmcfg, the first context switch panics:\n\n> Probe srmcfg on the boot hart and disable Ssqosid if the access traps.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261231-riscv-ssqosid-probe-v1-1-0de6118995a2@iscas.ac.cn/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**lib/crc: arm64: Replace rev64+ext with tbl for reversing bytes**\n\narm64 crc-t10dif PMULL 경로에서 벡터 바이트 뒤집기에 rev64+ext 대신 x86 pshufb와 유사한 tbl+bswap_mask를 쓰도록 바꾸고, v2는 bswap_mask 전용 저장소를 byteshift_table 앞에 둡니다.\n\n영향: 스토리지·네트워크 스택에서 쓰이는 T10-DIF CRC 경로의 arm64 핫패스 성능이 Cortex 계열에서 체감될 수 있어 arm64 플랫폼·RAID/블록 통합 담당자의 벤치·머지 판단 대상입니다.\n\n> This improves performance for 4kB input size and observed around 15-20% speedup on Cortex-X925, X4, A720 cores\n\n> use tbl with bswap_mask like x86 does with pshufb for reversing the bytes of a vector to perform equivalent of rev64+ext.\n\n[원문 확인](https://lore.kernel.org/r/20261231174404.1332456-1-16567adigashreesh@gmail.com/)\n\n**RISC-V IOMMU HPM support**\n\nv21 2패치는 RISC-V IOMMU 하드웨어 PMU를 auxiliary device 자식 드라이버로 구현하고, v20에서 IRQ affinity를 한 번만 설정하도록 바꿔 이전의 CPU 전수 시도(O(n²))를 제거합니다.\n\n영향: RISC-V IOMMU가 있는 플랫폼에서 DMA/IOMMU 이벤트를 perf로 관측할 수 있게 되며, cpuhotplug·shutdown·overflow 경합 하드닝이 긴 리비전 히스토리로 축적된 만큼 머지 후 도구·드라이버 통합 담당자가 추적할 가치가 있습니다.\n\n> The RISC-V IOMMU PMU driver is implemented as an auxiliary device driver created by the parent RISC-V IOMMU driver.\n\n> Pick one online CPU and set the interrupt affinity once, instead of trying every online CPU, which was quadratic.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261231072132.3408333-1-zong.li@sifive.com/)\n\n**riscv: Fix loading of modules with assembly files when built with Clang**\n\nClang 통합 어셈블러가 -Wa,-mno-relax을 거부해 모듈 .S가 linker relaxation으로 빌드되던 문제를, as-option 폴백으로 -mno-relax을 쓰도록 arch/riscv/Makefile을 수정합니다.\n\n영향: Clang riscv64 빌드에서 xor.ko·btrfs.ko 등 어셈블리 포함 모듈이 R_RISCV_ALIGN로 로드 실패하는 회귀를 막아 배포 커널·Armbian류 Clang 빌드 파이프라인에 즉각 영향입니다.\n\n> Since commit 5265d55b2146 (\"riscv: move the XOR code to lib/raid/\") so is xor.ko, and with it btrfs.ko.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261231-b4-riscv-module-asm-norelax-v1-1-90d2f55393b3@iav.lv/)\n\n[원문 확인](https://github.com/torvalds/linux/commit/c1f6eff304e4)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "high",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drivers/perf: riscv: Fix PMU counter restarts after overflow and CPU PM",
+      "url": "https://lore.kernel.org/linux-riscv/20261230084153.81032-8-zhangzhanpeng.jasper@bytedance.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drivers/perf: riscv: PMU v2 RV32/KVM read path",
+      "url": "https://lore.kernel.org/linux-riscv/20261231094534.8784-9-zhangzhanpeng.jasper@bytedance.com/",
+      "note": "thread"
+    },
+    {
+      "title": "lib/crc: arm64: Replace rev64+ext with tbl for reversing bytes",
+      "url": "https://lore.kernel.org/r/20261231174404.1332456-1-16567adigashreesh@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RISC-V IOMMU HPM support",
+      "url": "https://lore.kernel.org/linux-riscv/20261231072132.3408333-1-zong.li@sifive.com/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv: Fix loading of modules with assembly files when built with Clang",
+      "url": "https://lore.kernel.org/linux-riscv/20261231-b4-riscv-module-asm-norelax-v1-1-90d2f55393b3@iav.lv/",
+      "note": "thread"
+    },
+    {
+      "title": "riscv: add as-options for modules with assembly compontents",
+      "url": "https://github.com/torvalds/linux/commit/c1f6eff304e4",
+      "note": "commit"
+    },
+    {
+      "title": "riscv: cpufeature: Disable Ssqosid when srmcfg is not accessible",
+      "url": "https://lore.kernel.org/linux-riscv/20261231-riscv-ssqosid-probe-v1-1-0de6118995a2@iscas.ac.cn/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-31T18:43:32.787Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

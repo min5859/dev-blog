@@ -1,0 +1,135 @@
+{
+  "id": "2027-01-01-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2027-01-01 stmmac·브리지 UAF — Linux Perf RT",
+  "headline": "stmmac safety IRQ v11이 PREEMPT_RT 워치독 회귀를 짚고, 브리지 bpf_sk_assign·libbpf 로그·모듈 BTF 재생성 수정이 mailing list에 올라왔습니다.",
+  "date": "2027-01-01",
+  "summary": "Qualcomm stmmac v11은 전용 safety IRQ 이후 RT에서 IRQ 스톰·워치독 크래시를 막는 순서·훅 수정을 이어갑니다. 브리지 포워딩 UAF, libbpf verifier 로그 NUL 회귀, 링크 명령 변경 시 모듈 BTF 누락도 함께 추적할 만합니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "BPF"
+  ],
+  "highlights": [
+    {
+      "title": "net: bridge: orphan a prefetched socket before forwarding",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "브리지·TC BPF·bpf_sk_assign() 사용자",
+      "verifyLink": "https://lore.kernel.org/bpf/20261231153734.410780-1-shirzady.1934@gmail.com/",
+      "if": "브리지 포트 ingress에 cls_bpf와 bpf_sk_assign()을 쓰고 지연 전송(qdisc plug 등)까지 두는 경우",
+      "do": "패치가 netdev에 머지되기 전까지 해당 경로 트래픽에서 KASAN·stable Cc 논의를 따르세요",
+      "verify": "RCU 구간 밖 dev_queue_xmit() 이후 sock_pfree() UAF 설명을 lore 스레드에서 확인하세요"
+    },
+    {
+      "title": "net: stmmac: Fix regressions from dedicated safety IRQ support",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·Qualcomm ethqos/stmmac·FuSa safety IRQ 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "if": "PREEMPT_RT에서 SA8797P 등 ethqos/stmmac 재부팅 루프·safety IRQ를 다루는 경우",
+      "do": "v11에서 __stmmac_open()의 phylink_start() 순서 정렬과 패치 2 RT 크래시 수정이 net 트리 머지 전 반영되는지 추적하세요",
+      "verify": "cover letter의 PREEMPT_RT dedicated safety IRQ IRQ storm·워치독 크래시 서술을 원문에서 확인하세요"
+    },
+    {
+      "title": "libbpf: Keep the verifier log terminated after patching it",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "libbpf·BPF 로더·CI selftest 유지보수",
+      "verifyLink": "https://lore.kernel.org/bpf/20261231160020.264536-2-anantasrikar@pm.me/",
+      "if": "BPF_PROG_LOAD 실패 시 작은 log_buf로 verifier 로그를 patch_log() 경로로 받는 경우",
+      "do": "9fdc4273b8da 이후 회귀 수정이 bpf-next·배포 libbpf에 들어가는지 확인하세요",
+      "verify": "truncated 로그가 terminating zero를 잃는다는 패치 인용을 lore에서 확인하세요"
+    },
+    {
+      "title": "kbuild: Regenerate module BTF when the link command changes",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "커널·외부 모듈 빌드·BPF BTF 의존 도구",
+      "verifyLink": "https://lore.kernel.org/bpf/20261231143605.2207987-1-sashal@kernel.org/",
+      "if": "CONFIG_DEBUG_INFO_BTF_MODULES로 모듈을 빌드하고 LDFLAGS_MODULE 등 링크 명령만 바뀌어 재링크하는 경우",
+      "do": "Makefile.modfinal의 if-changed-cond와 btf_ko 재실행이 stable Cc v2와 mainline에 어떻게 합쳐지는지 따르세요",
+      "verify": "링크 명령 변경만으로 .BTF 섹션이 빠진다는 인용을 스레드에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: stmmac: Fix regressions from dedicated safety IRQ support**\n\nnet v11 2패치 시리즈가 전용 safety IRQ(5c2215167d12) 도입 뒤 QCOM ethqos DMA 소프트 리셋 타임아웃과 FuSa safety IRQ 폭주를 각각 pre_reset 루프백 훅과 링크 업 전 checker 비활성화로 고칩니다. v11에서는 __stmmac_open()이 IRQ·NAPI·DMA 이후 phylink_start() 순서로 stmmac_resume()과 맞춥니다.\n\n영향: 패치 2는 PREEMPT_RT에서 safety IRQ 스톰이 stmmac_open() 중 dev_close/dev_open 루프와 RCU stall로 이어져 SA8797P 재부팅 루프 테스트에서 워치독 크래시가 났다고 명시하므로 RT 네트워크·stmmac 사용자에게 직접적인 회귀 신호입니다. net 트리 머지·stable 백포트 일정과 stmmac_xdp_set_prog() IRQ 스톰 후속, dwmac-intel safety_feat_cfg 동작 변경의 보드별 영향은 확인이 필요합니다.\n\n> Patch 2 fixes a watchdog crash on PREEMPT_RT kernels caused by an IRQ storm on the dedicated safety IRQ line.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/)\n\n**net: bridge: orphan a prefetched socket before forwarding**\n\n__br_forward()에서 bpf_sk_assign()이 tc ingress에 붙인 RCU-borrowed skb->sk를 전달 전 skb_orphan()으로 떼어, 원본 skb가 RCU 구간 밖 큐잉될 때 sock_pfree() UAF를 막습니다.\n\n영향: 브리지 포트 ingress cls_bpf와 bpf_sk_assign() 조합은 RT·고부하 네트워크에서 흔한 패턴이며, 지연 전송(qdisc plug 등)까지 포함한 KASAN 재현이 있어 안정성 Cc stable 대상입니다. bridge 단독 패치의 netdev 머지·리뷰 상태와 다른 forwarding 경로의 prefetch 누락 여부는 확인이 필요합니다.\n\n> dev_queue_xmit(), which queues the original skb past the current RCU section. The skb, and its sock_pfree() destructor, can then run after the borrowed socket has been freed\n\n[원문 확인](https://lore.kernel.org/bpf/20261231153734.410780-1-shirzady.1934@gmail.com/)\n\n**libbpf: Keep the verifier log terminated after patching it**\n\nlibbpf patch_log()가 버퍼에 맞지 않는 verifier 로그 치환 시 종료 NUL을 잃지 않도록 truncated 시 buf[buf_sz-1]='\\0'을 씁니다.\n\n영향: BPF_PROG_LOAD 실패 시 로그가 깨지면 RT·prod 디버깅에서 verifier 원인 분석이 오염되며, 일반 빌드에서도 작은 log_buf로 재현 가능합니다.\n\n> patch_log() cuts it off and drops the terminating zero. A caller that then prints the log also prints whatever comes after the buffer in memory.\n\n[원문 확인](https://lore.kernel.org/bpf/20261231160020.264536-2-anantasrikar@pm.me/)\n\n**selftests/ftrace: Add fprobe module unload filter leak and syntax tests**\n\nftrace selftest가 모듈 언로드 시 fprobe/fgraph 필터에 모듈 IP가 남지 않는지, wildcard simple_* 비활성화 후 커널 IP 누수가 없는지, SYM%return 삭제 구문을 검증합니다.\n\n영향: 동적 fprobe는 RT 환경에서 지연·프리엠션과 맞물린 트레이싱 디버깅에 쓰이며, 필터 누수는 자원 고갈·잘못된 프로브 상태로 이어질 수 있어 회귀 방지에 의미 있습니다. 커널 본체 필터 누수 수정이 같은 v3 시리즈에 포함됐는지, PREEMPT_RT 빌드 selftest 통과 여부는 확인이 필요합니다.\n\n> Unload module and verify both ftrace and fgraph filters drop module IPs\n\n[원문 확인](https://lore.kernel.org/bpf/20261231121228.93954-26-mhiramat@kernel.org/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**kbuild: Regenerate module BTF when the link command changes**\n\n모듈 BTF 생성이 newer-prereqs만 보던 조건을 ld_ko_o의 if-changed-cond와 같이 맞춰, 링크 명령만 바뀐 재링크 뒤에도 btf_ko가 다시 돌게 합니다.\n\n영향: CONFIG_DEBUG_INFO_BTF_MODULES 환경에서 .BTF 없이 로드되는 모듈은 BPF CO-RE·관측 도구가 타입 정보 없이 동작해 RT 프로파일링·트레이싱 파이프라인을 조용히 깨뜨립니다. stable Cc v2의 mainline 머지 여부와 배포에서 LDFLAGS_MODULE 변경으로 BTF 유실 보고 여부는 확인이 필요합니다.\n\n> A relink that happens just because the command changed leaves the module without its .BTF section\n\n[원문 확인](https://lore.kernel.org/bpf/20261231143605.2207987-1-sashal@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "수집에서 제외된 후보로, netdev maintainer Jakub Kicinski가 act_mirred v2 관련 패치 시리즈를 drop했고 근본 원인 수정은 별도 예정이라고 dossier에 기록되어 있습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "stmmac safety fixes v11 (linux-rt-devel)",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "stmmac safety fixes v11 raw",
+      "url": "https://lore-kernel.gnuweeb.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "net: bridge orphan prefetched socket",
+      "url": "https://lore.kernel.org/bpf/20261231153734.410780-1-shirzady.1934@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bridge orphan patch raw",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261231153734.410780-1-shirzady.1934@gmail.com/raw",
+      "note": "thread"
+    },
+    {
+      "title": "libbpf verifier log NUL fix",
+      "url": "https://lore.kernel.org/bpf/20261231160020.264536-2-anantasrikar@pm.me/",
+      "note": "thread"
+    },
+    {
+      "title": "libbpf patch_log raw",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261231160020.264536-2-anantasrikar@pm.me/raw",
+      "note": "thread"
+    },
+    {
+      "title": "kbuild module BTF relink",
+      "url": "https://lore.kernel.org/bpf/20261231143605.2207987-1-sashal@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "Makefile.modfinal BTF if-changed",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261231143605.2207987-1-sashal@kernel.org/raw",
+      "note": "other"
+    },
+    {
+      "title": "ftrace fprobe module unload selftests",
+      "url": "https://lore.kernel.org/bpf/20261231121228.93954-26-mhiramat@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "fprobe selftest raw",
+      "url": "https://lore-kernel.gnuweeb.org/bpf/20261231121228.93954-26-mhiramat@kernel.org/raw",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-31T18:41:01.088Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

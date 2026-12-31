@@ -1,0 +1,148 @@
+{
+  "id": "2027-01-01-linux-distro-stable-daily",
+  "topic": "linux-distro-stable",
+  "title": "2027-01-01 ipvlan·PPTP stable — 디스트로·stable",
+  "headline": "private L2 ipvlan 격리 우회와 PPTP OOB 읽기 stable 큐가 올라왔고, RTL8211B·NTFS 압축 회귀 수정이 패키징 검토 대상입니다.",
+  "date": "2027-01-01",
+  "summary": "네트워크 stable 스레드에 ipvlan L3 헤더 파싱 보안 수정과 pptp_rcv_core() 짧은 payload 방어 패치가 Cc: stable로 제출되었습니다. Realtek RTL8211B 수신 회귀와 in-kernel NTFS 압축 append 회귀, MCP47FEB02 IIO powerdown sysfs 수정도 백포트 추적이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "ipvlan: L3 헤더를 network header 기준으로 당기기",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "ipvlan·컨테이너 네트워킹 stable 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/stable/20261231175502.432864-2-omermetekaya0@gmail.com/",
+      "if": "private/L2 ipvlan과 분할 skb에서 컨테이너·가상 NIC를 운영한다면 패치 병합 전까지 격리 실패 경로를 가정하세요.",
+      "do": "stable 병합 대상 브랜치와 Greg K-H 큐 반영 시점은 아직 확인 필요하므로 lore 스레드를 구독하고 백포트 태그를 추적하세요.",
+      "verify": "QEMU private L2 slave 간 5000바이트 패킷 재현 설명과 pskb_network_may_pull() 변경은 원문 스레드에서 확인하세요."
+    },
+    {
+      "title": "ppp: pptp: 짧은 payload_len OOB 읽기 수정",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "PPP/PPTP 및 6.x·7.x stable 네트워킹 백포트 담당",
+      "verifyLink": "https://lore.kernel.org/stable/CAJZZNz2e=b=BzGUS=XFs5+2ZNJfM0K_CNZRiXzMN86zLfd=tsA@mail.gmail.com/",
+      "if": "LTS 이미지에서 PPTP VPN을 켜 두었다면 패치 공백 동안 악의적 GRE 트래픽에 노출될 수 있으니 위험을 평가하세요.",
+      "do": "payload_len≥5/≥2 가드가 포함된 stable 백포트가 distro에 들어올 때까지 방화벽·서비스 비활성화 등 완화를 검토하세요.",
+      "verify": "공식 CVE ID 부여 여부는 확인 필요하며, skb_pull BUG call trace는 링크된 스레드에서 재확인하세요."
+    },
+    {
+      "title": "net: phy: realtek: RTL8211B 수신 무데이터 수정",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "Realtek r8169·phylink 스택 패키징 담당",
+      "verifyLink": "https://lore.kernel.org/stable/20261231004305.40772-1-robbie_cox@yahoo.co.uk/",
+      "if": "RTL8168b/8111b(XID 380) 보드에서 7.3.11 대비 mainline/7.4 링크는 되나 수신이 alignment error라면 이번 회귀 후보에 해당할 수 있습니다.",
+      "do": "config_aneg 훅과 1000/Half 동시 광고 수정을 stable cherry-pick 목록에 넣고 Andrew Lunn Reviewed-by 스레드를 따라가세요.",
+      "verify": "stable 병합 전 다른 MAC+RTL8211B 조합 검증 여부는 확인 필요하며, PHY 광고 동작 인용은 원문에서 확인하세요."
+    },
+    {
+      "title": "ntfs: 압축 파일 initialized_size 너머 페이지 zero 읽기",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "새 NTFS 드라이버·듀얼부트/외장 NTFS 마운트 배포 담당",
+      "verifyLink": "https://lore.kernel.org/all/20261231-b4-ntfs-compress-fix-v9-6-42fb848c3f49@proton.me/",
+      "if": "ntfs-3g로 만든 압축 NTFS에 페이지 크기 배수·압축 블록 비배수 크기로 append하면 -EIO가 난다면 이 수정을 우선 추적하세요.",
+      "do": "Cc: stable@vger.kernel.org v9 시리즈의 병합 범위는 확인 필요하므로 브랜치 정책과 함께 파일시스템 백포트 큐를 모니터하세요.",
+      "verify": "min(i_size,initialized_size) 기준 zero/sparse 처리와 실패 재현 인용은 proton.me 스레드 원문에서 확인하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**ipvlan: pull the L3 header relative to the network header**\n\nipvlan_get_L3_hdr()가 Ethernet 헤더 기준 skb->data에서 pskb_may_pull()로 L3 길이만 당기던 경로를 pskb_network_may_pull()로 바꿔, 분할 skb에서 L3 꼬리 14바이트가 frags에 남을 때 skb->tail 너머 stale 데이터를 파싱하지 않도록 합니다.\n\n영향: private/L2 ipvlan에서 주소 조회가 실패하면 격리 검사를 우회해 다른 slave로 패킷이 새 나갈 수 있어 stable 백포트 일정이 컨테이너·가상 NIC 배포의 보안 패치 우선순위를 정합니다.\n\n> Use pskb_network_may_pull(). Found by Sashiko. Tested in QEMU with 5000 byte packets that have 14 linear bytes, sent between two slaves in private L2 mode: 10 of 10 were delivered before, none after t\n\n[원문 확인](https://lore.kernel.org/stable/20261231175502.432864-2-omermetekaya0@gmail.com/)\n\n**ppp: pptp: fix out-of-bounds read on short payload_len in pptp_rcv_core()**\n\npptp_rcv_core()가 선형화된 payload_len만큼만 보장되는데 payload[0..4]·skb_pull(2)를 무조건 수행하던 경로에 payload_len≥5/≥2 조건을 넣어 OOB 읽기와 __skb_pull() BUG()를 막습니다.\n\n영향: 악의적·변조 PPTP GRE 패킷으로 원격에서 커널 패닉까지 유도 가능했고 Cc: stable이므로 VPN/PPTP를 쓰는 LTS 배포는 백포트 공백 기간을 추적해야 합니다.\n\n> kernel BUG at ./include/linux/skbuff.h:2840! RIP: 0010:skb_pull+0x32/0x40 Call Trace: pptp_rcv_core\n\n[원문 확인](https://lore.kernel.org/stable/CAJZZNz2e=b=BzGUS=XFs5+2ZNJfM0K_CNZRiXzMN86zLfd=tsA@mail.gmail.com/)\n\n**net: phy: realtek: fix RTL8211B receiving no data**\n\nr8169 phylink 전환(8a3c76523e44) 이후 RTL8211B PHY에 config_aneg 훅을 추가해 1000/Full 광고 시 1000/Half도 같이 광고하고, genphy가 bit를 지울 때마다 aneg를 재시작합니다.\n\n영향: RTL8168b/8111b(XID 380)는 링크는 올라가도 수신이 전부 alignment error로 깨지는 회귀가 7.3.11 대비 mainline/7.4에서 재현되어, 데스크톱·임베디드 배포의 stable cherry-pick 후보입니다.\n\n> The integrated RTL8211B PHY (0x001cc912) only passes received data at 1000/Full if 1000/Half is advertised too.\n\n[원문 확인](https://lore.kernel.org/stable/20261231004305.40772-1-robbie_cox@yahoo.co.uk/)\n\n**net: phy: realtek — Andrew Lunn Reviewed-by**\n\nRTL8211B 수신 수정 스레드에 Andrew Lunn의 Reviewed-by가 달렸습니다.\n\n영향: phylink 스택 쪽 리뷰 신호로 stable cherry-pick 검토 시 근거 스레드와 함께 참고할 수 있습니다.\n\n> Reviewed-by: Andrew Lunn <andrew@lunn.ch>\n\n[원문 확인](https://lore.kernel.org/stable/e631766b-7c20-4123-b24a-4a7af4082274@lunn.ch/)\n\n**ntfs: read pages past the initialized size of a compressed file as zeroes**\n\n압축 파일 append 시 i_size가 initialized_size보다 먼저 커질 때 마지막 압축 블록 잔여 페이지를 압축 데이터에서 찾지 않고 min(i_size,initialized_size) 기준으로 zero/sparse 처리합니다.\n\n영향: ntfs-3g가 만든 압축 파일에 페이지 크기 배수·압축 블록 비배수 크기에서 append가 항상 -EIO로 실패하는 회귀를 고치며 Cc: stable@vger.kernel.org로 LTS 파일시스템 백포트 큐에 올라갑니다.\n\n> The read returns -EIO and the write fails. It fails this way every time when appending to a compressed file written by ntfs-3g, if the size of the file is a multiple of the page size but not of the co\n\n[원문 확인](https://lore.kernel.org/all/20261231-b4-ntfs-compress-fix-v9-6-42fb848c3f49@proton.me/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**iio: dac: mcp47feb02: fix powerdown state read back at probe**\n\n프로브 시 전원 차단 비트를 레지스터 값이 아닌 (값−1) 모드 인덱스로 해석하던 버그를 고쳐 1 kΩ-to-ground 기본 powerdown에서 sysfs out_voltageY_powerdown이 잘못 0으로 노출되지 않게 합니다.\n\n영향: 하드웨어 상태와 sysfs가 어긋나면 재바인딩·전원 인가 후 자동화가 잘못된 DAC 출력을 가정할 수 있어 Cc: stable IIO 백포트를 패키징할 임베디드 배포가 Fixes 커밋 추적 대상입니다.\n\n> Applied to the fixes-togreg branch of iio.git.\n\n[원문 확인](https://lore.kernel.org/stable/20261231174816.2effb2f0@jic23-hlaptop/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "ipvlan: L3 header network 기준 pull",
+      "url": "https://lore.kernel.org/stable/20261231175502.432864-2-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RTL8211B PHY 수신 데이터 수정",
+      "url": "https://lore.kernel.org/stable/20261231004305.40772-1-robbie_cox@yahoo.co.uk/",
+      "note": "thread"
+    },
+    {
+      "title": "RTL8211B patch Reviewed-by Andrew Lunn",
+      "url": "https://lore.kernel.org/stable/e631766b-7c20-4123-b24a-4a7af4082274@lunn.ch/",
+      "note": "thread"
+    },
+    {
+      "title": "pptp_rcv_core 짧은 payload_len OOB 수정",
+      "url": "https://lore.kernel.org/stable/CAJZZNz2e=b=BzGUS=XFs5+2ZNJfM0K_CNZRiXzMN86zLfd=tsA@mail.gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "NTFS 압축 파일 initialized_size 너머 zero 읽기",
+      "url": "https://lore.kernel.org/all/20261231-b4-ntfs-compress-fix-v9-6-42fb848c3f49@proton.me/",
+      "note": "thread"
+    },
+    {
+      "title": "mcp47feb02 powerdown probe readback 수정",
+      "url": "https://lore.kernel.org/stable/20261231174816.2effb2f0@jic23-hlaptop/",
+      "note": "thread"
+    },
+    {
+      "title": "Linux 6.1.197 릴리스 안내",
+      "url": "https://lwn.net/Articles/1117031/",
+      "note": "article"
+    },
+    {
+      "title": "ChangeLog-6.1.197",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.1.197",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-7.3.11",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/ChangeLog-7.3.11",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-5.10.276",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.10.276",
+      "note": "changelog"
+    },
+    {
+      "title": "5.10.y 최종 EOL 공지",
+      "url": "https://lkml.iu.edu/hypermail/linux/kernel/2612.0/00234.html",
+      "note": "changelog"
+    },
+    {
+      "title": "ChangeLog-5.15.227",
+      "url": "https://cdn.kernel.org/pub/linux/kernel/v5.x/ChangeLog-5.15.227",
+      "note": "changelog"
+    },
+    {
+      "title": "5.15.x·5.10.x 시리즈 EOL",
+      "url": "https://lwn.net/Articles/1110634/",
+      "note": "article"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-31T18:38:59.061Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

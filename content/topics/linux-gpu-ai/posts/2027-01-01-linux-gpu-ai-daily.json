@@ -1,0 +1,128 @@
+{
+  "id": "2027-01-01-linux-gpu-ai-daily",
+  "topic": "linux-gpu-ai",
+  "title": "2027-01-01 Adreno 교착·VRAM 접근 — GPU·AI",
+  "headline": "devcoredump 환경 Adreno fault 교착과 amdgpu SDMA VRAM 비정렬 접근 버그가 dri-devel에서 동시에 추적 중입니다.",
+  "date": "2027-01-01",
+  "summary": "msm GPU fault 복구 경로의 재귀 잠금 교착과 amdgpu debug SDMA의 buddy 경계 초과 복사 문제가 회귀·보안 신호로 올라왔습니다. omap DSI defer 루프 수정과 i915·HDMI·msm DPU 쪽 런타임·API 변경도 리뷰가 이어지고 있습니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "drm/msm: free the crash state asynchronously",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "drm/msm·Adreno GPU fault/recovery 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261231180336.414962-1-ramonjesusmiranda@gmail.com/",
+      "if": "devcoredump를 켠 채 Adreno fault 복구·crashstate 캡처를 다루신다면",
+      "do": "Nico Dela Cruz 시리즈 2/4 답장과 비동기 free 패치 적용·재제출 일정을 lore에서 따라가세요",
+      "verify": "Surface Pro 11(Adreno X1-85, 7.4) 트레이스에 기술된 msm_gpu_devcoredump_free() 교착 원문을 확인하세요"
+    },
+    {
+      "title": "drm/amdgpu: fix incomplete access issue in amdgpu_ttm_access_memory_sdma()",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "drm/amdgpu TTM·VRAM debug SDMA 담당",
+      "verifyLink": "https://lore.kernel.org/all/20261231-b4-amdgpu-vram-v1-1-6b8c3acebd0d@gmail.com/",
+      "if": "amdgpu TTM·debugfs SDMA VRAM peek/poke 또는 stable 백포트를 추적하신다면",
+      "do": "Daroc Alden 재제출 패치와 Navi 14 재현 비율·리뷰 응답을 확인하고 Fixes·stable Cc 범위를 점검하세요",
+      "verify": "비정렬 PAGE_SIZE 접근이 무관한 페이지를 읽거나 덮어쓴다는 패치 설명과 2048회 중 524회 트리거 보고를 원문에서 확인하세요"
+    },
+    {
+      "title": "drm/omap: dsi: Avoid deferring probe after host registration",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "drm/omap·omapdrm DSI 패널 통합 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261231-dsi-lifecycle-fix-v1-1-34d51716339f@kemnade.info/",
+      "if": "OMAP DSI·TC358762 브리지/SPI 자식과 deferred probe가 겹치는 보드를 다루신다면",
+      "do": "Andreas Kemnade 패치의 host_registered 배리어·endpoint/bridge attach 재배치를 검토하세요",
+      "verify": "Fixes 9cd87829522c 회귀 수정 커버레터와 등록/해제 루프 인용문을 원문에서 확인하세요"
+    },
+    {
+      "title": "drm/i915/dpll: Add a hook to query if a DPLL state has SSC enabled",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "drm/i915 display·DPLL(xe3plpd) 담당",
+      "verifyLink": "https://lore.kernel.org/dri-devel/20261229-vlk-64036-dp-symbol-tg-v11-12-e306d093b529@intel.com/",
+      "if": "xe3plpd 등 Intel DP symbol timing·DPLL SSC 연동을 보신다면",
+      "do": "intel DP symbol TG v11 시리즈의 is_ssc_enabled 훅 범위와 Reviewed-by 후속 머지 순서를 추적하세요",
+      "verify": "DP symbol TG Data M/N 선택에 SSC 조회가 필요하다는 패치 인용과 Dibin 리뷰 스레드를 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drm/msm: free the crash state asynchronously**\n\nRamón Jesús Miranda가 Nico Dela Cruz 시리즈 2/4에 답하며, devcoredump가 켜진 상태에서 GPU fault 복구·crashstate 캡처 경로가 여전히 msm_gpu_devcoredump_free() 안의 gpu->lock 재귀 잠금으로 irq/149-arm-smm 컨텍스트에서 122초 이상 교착될 수 있음을 Surface Pro 11(Adreno X1-85, 7.4) 트레이스로 보고했습니다.\n\n영향: devcoredump 활성 환경에서 Adreno fault 처리 중 화면이 멈추는 경로는 msm/freedreno 유지보수·stable 백포트 추적자가 비동기 free 패치 적용 범위와 시리즈 재제출 일정을 확인해야 하는 실사용 가용성 이슈입니다.\n\n> I hit this deadlock in normal use, with devcoredump enabled, on a Surface Pro 11 (X1E80100, Adreno X1-85) running 7.4.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261231180336.414962-1-ramonjesusmiranda@gmail.com/)\n\n**drm/amdgpu: fix incomplete access issue in amdgpu_ttm_access_memory_sdma()**\n\nDaroc Alden이 재제출한 패치가 amdgpu_ttm_access_memory_sdma()에서 페이지 정렬되지 않은 PAGE_SIZE VRAM 접근 시 한 buddy 블록 경계를 넘으면 전체 페이지를 무조건 복사하던 동작을 루프·src_mm.size 단위 복사로 고치고, 2024년 Samuel Zhang 패치가 미적용된 채 남아 있었음을 밝혔습니다.\n\n영향: debug SDMA VRAM peek/poke가 엉뚱한 페이지를 읽거나 덮어쓸 수 있어 amdgpu TTM·디버그 접근 경로와 stable Cc 대상 백포트를 추적하는 담당자는 Navi 14에서 재현된 비율과 리뷰 응답을 봐야 합니다. AMD 메인테이너 Ack 여부와 프로덕션 외 debugfs 노출도는 확인이 필요합니다.\n\n> A non-page-aligned, page-length access to video memory can return (or overwrite) unrelated pages.\n\n[원문 확인](https://lore.kernel.org/all/20261231-b4-amdgpu-vram-v1-1-6b8c3acebd0d@gmail.com/)\n\n> On my Navi 14 card, with a 7.3.10-based kernel, 524 of 2,048 unaligned reads triggered the bug.\n\n[원문 확인](https://lore.kernel.org/all/20261231-b4-amdgpu-vram-v1-1-6b8c3acebd0d@gmail.com/)\n\n**drm/omap: dsi: Avoid deferring probe after host registration**\n\nAndreas Kemnade 패치가 omapdrm DSI에서 mipi_dsi_host_register() 이후 -EPROBE_DEFER 시 호스트를 unregister 하며 자식 DSI 디바이스 등록·해제 루프가 반복되던 문제를, DT endpoint·bridge attach 시점 재배치와 host_registered 배리어로 고칩니다.\n\n영향: OMAP DSI·TC358762 브리지/SPI 자식 등 deferred probe가 겹치는 보드에서는 디스플레이가 영원히 안 뜨거나 probe 사이클이 반복될 수 있어 omapdrm·MIPI DSI 통합 담당은 Fixes 9cd87829522c 회귀 수정의 검증을 따라가야 합니다. TC358762 SPI child 조합 실기 검증과 drm-misc-next base 머지 일정은 확인이 필요합니다.\n\n> resulting in a loop of registering and unregistering the child devices.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261231-dsi-lifecycle-fix-v1-1-34d51716339f@kemnade.info/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**drm/i915/dpll: Add a hook to query if a DPLL state has SSC enabled**\n\nIntel DP symbol timing generator v11 시리즈 12/19가 intel_dpll_mgr에 is_ssc_enabled 훅과 intel_dpll_hw_state_ssc_enabled()를 추가해 xe3plpd DPLL의 SSC 여부를 조회하고, 잘못된 플랫폼 호출 시 WARN을 내도록 문서화했으며 Dibin Moolakadan Subrahmanian이 Reviewed-by를 달았습니다.\n\n영향: xe3plpd 등 차세대 Intel 디스플레이에서 SSC에 따른 DP Data M/N 선택은 링크 안정성과 직결되므로 i915 display·PLL 담당은 훅 사용 범위와 v11 시리즈 머지 순서를 봐야 합니다. v11 전체 머지·xe 드라이버 연동과 다른 플랫폼 확대 여부는 확인이 필요합니다.\n\n> This is needed to select the Data M/N of the DP symbol based timing generator matching the PLL used.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261229-vlk-64036-dp-symbol-tg-v11-12-e306d093b529@intel.com/)\n\n> Changes look good to me:\nReviewed-by: Dibin Moolakadan Subrahmanian\n\n[원문 확인](https://lore.kernel.org/dri-devel/b39d581d-bb2e-4e0b-a49c-e0fe568dd3cb@intel.com/)\n\n**drm/display: hdmi-state-helper: Support HDMI 2.1 FRL mode validation**\n\nFrancesco Pavone가 hdmi-state-helper FRL 검증 시리즈(06/27) 리뷰에서 TMDS 340MHz 이하·scrambling 없는 모드가 FRL 지원 싱크 재연결 후 modeset 없이 FRL로 바뀔 수 있는 이론적 틈을 짚었고, Cristian Ciocaltea는 그런 싱크는 HDMI 2.1은 지원하지만 HDMI 2.0은 아닌 경우에 해당한다고 답했습니다.\n\n영향: 공통 HDMI helper의 FRL/TMDS 전환 검증은 Rockchip·LG C1 등 실기 테스트 계획과 맞물려 DRM/KMS HDMI 2.1 통합 담당이 edge case를 시리즈 후속 버전에서 다루는지 따라가야 합니다. 해당 EDID 실존 여부와 ROCK 5B+·LG C1 실기 결과는 아직 확인이 필요해 보입니다.\n\n> the next commit with the same mode switches the config to FRL without a modeset.\n\n[원문 확인](https://lore.kernel.org/dri-devel/8140d5e8-28d6-406e-809e-160be1a53875@collabora.com/)\n\n> Yeah, that sink would essentially advertise support for HDMI 2.1, but not for HDMI 2.0.\n\n[원문 확인](https://lore.kernel.org/dri-devel/8140d5e8-28d6-406e-809e-160be1a53875@collabora.com/)\n\n**drm/msm/dpu: do not use DSC merge_3d for writeback**\n\nJun Nie writeback upstream 시리즈 2/8가 dpu_encoder_use_dsc_merge()에서 INTF_WB(writeback) 인코더에 대해 DSC merge_3d 사용을 거부하고, Dmitry Baryshkov가 Reviewed-by를 달았습니다.\n\n영향: writeback는 DSC 압축 출력이 의미 없어 잘못된 merge 설정은 DPU writeback·캡처 파이프라인 오동작으로 이어질 수 있어 msm DPU 담당은 시리즈 머지와 writeback 테스트를 확인해야 합니다. writeback upstream v1 전체 머지 일정과 DSC merge writeback 실기 재현 여부는 확인이 필요합니다.\n\n> Writeback does not output DSC-compressed data as it is meaning less.\n\n[원문 확인](https://lore.kernel.org/dri-devel/20261112-cwb-upstream-v1-2-a6a88d928aa4@linaro.org/)\n\n> Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>\n\n[원문 확인](https://lore.kernel.org/dri-devel/cqqfxk5bu7v62wjrjobgzyg4bmmukslk5gsy63xjapxbzi23a7@blxede23fk2a/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "drm/msm: free the crash state asynchronously (Miranda reply)",
+      "url": "https://lore.kernel.org/dri-devel/20261231180336.414962-1-ramonjesusmiranda@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm: free the crash state asynchronously (Nico series)",
+      "url": "https://lore.kernel.org/dri-devel/20261101175553.53746-3-nicoangelodelacruz@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/amdgpu: fix incomplete access in amdgpu_ttm_access_memory_sdma()",
+      "url": "https://lore.kernel.org/all/20261231-b4-amdgpu-vram-v1-1-6b8c3acebd0d@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/omap: dsi: Avoid deferring probe after host registration",
+      "url": "https://lore.kernel.org/dri-devel/20261231-dsi-lifecycle-fix-v1-1-34d51716339f@kemnade.info/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/i915/dpll: is_ssc_enabled hook (v11 12/19)",
+      "url": "https://lore.kernel.org/dri-devel/20261229-vlk-64036-dp-symbol-tg-v11-12-e306d093b529@intel.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/i915/dpll: Reviewed-by thread",
+      "url": "https://lore.kernel.org/dri-devel/b39d581d-bb2e-4e0b-a49c-e0fe568dd3cb@intel.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/display: hdmi-state-helper HDMI 2.1 FRL validation review",
+      "url": "https://lore.kernel.org/dri-devel/8140d5e8-28d6-406e-809e-160be1a53875@collabora.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm/dpu: do not use DSC merge_3d for writeback",
+      "url": "https://lore.kernel.org/dri-devel/20261112-cwb-upstream-v1-2-a6a88d928aa4@linaro.org/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/msm/dpu writeback: Dmitry Reviewed-by",
+      "url": "https://lore.kernel.org/dri-devel/cqqfxk5bu7v62wjrjobgzyg4bmmukslk5gsy63xjapxbzi23a7@blxede23fk2a/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2026-12-31T18:47:07.132Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
