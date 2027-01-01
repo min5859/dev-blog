@@ -1,0 +1,118 @@
+{
+  "id": "2027-01-02-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2027-01-02 RISC-V PMU v2 — 아키텍처·플랫폼",
+  "headline": "RISC-V PMU v2·K230 ADC·Spacemit GPIO reg 수정과 MediaTek WED·mt7925 락 순환 버그 신호가 동시에 올라왔습니다.",
+  "date": "2027-01-02",
+  "summary": "RISC-V 쪽에서는 SBI PMU v2 재시작 로직, Kendryte K230 SAR ADC upstream 경로, Spacemit K3 GPIO MMIO 범위 회귀 수정이 이어졌습니다. ARM 플랫폼에서는 Clang KVM VGIC 빌드 논의와 WED·mt7925 데드락 리포트가 netdev·무선 스택 담당자의 확인 대상입니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "Canaan Kendryte K230 SAR ADC IIO 드라이버",
+      "priority": "상",
+      "impactType": "project",
+      "affectedAudience": "K230/Canaan RISC-V 보드·IIO ADC·devicetree 통합 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20270101-k230-adc-v1-v1-0-44bda47fdd35@yosoro.hk/",
+      "if": "K230 보드에서 아날로그 입력을 mainline IIO로 붙이는 중이라면",
+      "do": "DT 바인딩·드라이버·SoC dtsi 노드 시리즈 리뷰와 CanMV-K230 검증 절차를 따라가세요",
+      "verify": "v1이 single-shot direct만 지원하는지와 6채널 교차 읽기 검증 내용을 스레드에서 확인하세요"
+    },
+    {
+      "title": "spacemit K3 GPIO reg 범위 회귀 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "Spacemit K3 RISC-V DTS·GPIO 드라이버 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20270101-spacemit-k3-gpio-reg-v1-1-cf20c53e24c0@iscas.ac.cn/",
+      "if": "K3 CoM·Pico-ITX에서 GPIO bank 3·핀mux가 어긋난다면",
+      "do": "gpio 노드 reg를 0x100에서 0x800으로 늘리는 패치 적용 여부를 트리와 대조하세요",
+      "verify": "CoM260 IFX·Pico-ITX 부트 테스트 언급과 bank 3 offset 0x100 누락 설명을 원문에서 확인하세요"
+    },
+    {
+      "title": "RISC-V SBI PMU overflow·CPU PM 후 카운터 재시작 v2",
+      "priority": "중",
+      "impactType": "regression",
+      "affectedAudience": "RISC-V SBI PMU·perf·KVM counter delegation 유지보수 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20261231094534.8784-9-zhangzhanpeng.jasper@bytedance.com/",
+      "if": "RISC-V PMU·KVM 가상화 perf 측정 신뢰도를 맞춰야 한다면",
+      "do": "v2 7패치와 counter delegation v2 머지·리베이스 순서를 스레드에서 추적하세요",
+      "verify": "overflow·스로틀·KVM·CPU PM 조합과 routine perf만으로 놓치기 쉬운 경우를 원문 인용과 대조하세요"
+    },
+    {
+      "title": "mtk_wed rtnl_mutex와 hw_lock AB-BA 데드락",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "MediaTek mtk_eth_soc/mtk_wed·mt76 WED reset 콜백·netdev locking 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/20270101171841.14544-1-wang-p23@mails.tsinghua.edu.cn/",
+      "if": "MediaTek WED 라우터·APSoC에서 이더넷·WLAN 리셋 경합을 다룬다면",
+      "do": "attach·fe_reset 경로의 락 순서와 lockdep 재현 로그를 검토해 수정 조율에 참여하세요",
+      "verify": "실제 MediaTek WED 하드웨어 재현 여부는 아직 확인이 필요하며 QEMU lockdep 관측을 원문에서 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**drivers/perf: riscv: Fix PMU counter restarts after overflow and CPU PM (v2)**\n\nv2 7패치가 RISC-V SBI PMU에서 overflow·CPU PM 이후 HW 카운터 재시작 판단을 재구성하고, v1 리뷰 반영으로 SBI START 실패·빈 overflow IRQ·스냅샷 슬롯 재사용 등을 다룹니다.\n\n영향: 잘못된 재시작은 perf 측정 신뢰도와 KVM 가상화 성능 분석에 직접 영향을 주며 counter delegation 선행 패치와 함께 봐야 합니다.\n\n> This series fixes how the RISC-V PMU driver decides which counters to restart after an overflow or a CPU power transition.\n\n> These combinations are easy to miss in routine perf stat and perf record runs.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20261231094534.8784-9-zhangzhanpeng.jasper@bytedance.com/)\n\n**riscv: dts: spacemit: k3: Fix the GPIO register range**\n\nspacemit K3 gpio 노드 reg를 0x100에서 0x800으로 늘려 bank 3(offset 0x100)를 MMIO 맵에 포함합니다.\n\n영향: 잘못된 reg는 GPIO bank 3 접근·핀mux를 깨뜨릴 수 있는 K3 CoM·보드 회귀 수정입니다.\n\n> The GPIO controller occupies 0x800 bytes, but reg covers only 0x100 and leaves out bank 3 at offset 0x100.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20270101-spacemit-k3-gpio-reg-v1-1-cf20c53e24c0@iscas.ac.cn/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**iio: adc: Add Canaan Kendryte K230 SAR ADC driver**\n\nK230 6채널 12-bit LSADC용 DT 바인딩·IIO 드라이버·SoC dtsi 노드를 추가하며 v1은 single-shot direct 모드만 지원하고 TRM과 다른 캘리브레이션·플래그 동작을 코드에 반영합니다.\n\n영향: K230 RISC-V 보드 아날로그 입력을 mainline IIO로 다룰 첫 upstream 경로가 됩니다.\n\n> This series adds the Device Tree binding, IIO driver, and SoC DT node for the 6-channel 12-bit low-speed SAR ADC (LSADC) in the Canaan Kendryte K230 SoC.\n\n> This v1 intentionally supports single-shot direct mode only (raw and scale from avdd-supply);\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20270101-k230-adc-v1-v1-0-44bda47fdd35@yosoro.hk/)\n\n**KVM: arm64: vgic: Define struct vgic_irq before struct irq_ops**\n\nClang context analysis로 vgic-v5.o 빌드 시 incomplete struct vgic_irq로 __releases 파싱이 실패하므로 struct irq_ops를 struct vgic_irq 정의 뒤로 옮기는 2패치가 제안되었고, maintainer는 Fixes 태그·동기 의미에 반박했습니다.\n\n영향: Clang 기반 arm64 KVM·CI 빌드 차단에 해당하는 도구체인 이슈로 머지 논의 대상입니다.\n\n> include/kvm/arm_vgic.h:259:41: error: incomplete definition of type 'struct vgic_irq'\n\n> Move struct irq_ops below the definition of struct vgic_irq so Clang can resolve irq_lock.\n\n[원문 확인](https://lore.kernel.org/all/20261229021809.1852928-1-zengwenzheng@ncti-gba.cn/)\n\n**[BUG] net: ethernet: mtk_wed: AB-BA deadlock between rtnl_mutex and hw_lock**\n\nmtk_wed/mtk_eth_soc에서 rtnl_mutex와 hw_lock 취득 순서가 attach·fe_reset 경로에서 역전되어 AB-BA 데드락이 가능하다는 보고이며 QEMU+lockdep로 재현했다고 합니다.\n\n영향: MediaTek WED ARM 라우터·APSoC에서 이더넷·WLAN 리셋 경합 시 hang 위험이 있어 netdev·mt76 수정 조율이 필요합니다.\n\n> A static concurrency/deadlock analysis tool flagged an AB-BA lock-order inversion between rtnl_mutex and WED hw_lock\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20270101171841.14544-1-wang-p23@mails.tsinghua.edu.cn/)\n\n**[BUG] wifi: mt76: mt7925: wiphy_lock deadlock between ieee80211_stop_device() and mt7925_nan_deferred_work()**\n\nmt7925 nan_deferred_work가 wiphy_lock을 잡으려 하는데 ieee80211_stop_device가 wiphy_lock을 쥔 채 같은 workqueue를 flush해 AB-BA 데드락이 가능하다는 보고입니다.\n\n영향: MT7925 NAN 지연 작업이 teardown·suspend에서 hang을 유발할 수 있어 wiphy_work 전환 등 설계가 필요합니다.\n\n> mt7925_nan_deferred_work() acquires wiphy_lock(dev->mt76.hw->wiphy).\n\n> No physical MediaTek MT7925 PCI or USB hardware was tested.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/20270101154843.6246-1-wang-p23@mails.tsinghua.edu.cn/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "RISC-V SBI PMU counter restart v2",
+      "url": "https://lore.kernel.org/linux-riscv/20261231094534.8784-9-zhangzhanpeng.jasper@bytedance.com/",
+      "note": "thread"
+    },
+    {
+      "title": "K230 SAR ADC driver v1",
+      "url": "https://lore.kernel.org/linux-riscv/20270101-k230-adc-v1-v1-0-44bda47fdd35@yosoro.hk/",
+      "note": "thread"
+    },
+    {
+      "title": "Spacemit K3 GPIO reg fix",
+      "url": "https://lore.kernel.org/linux-riscv/20270101-spacemit-k3-gpio-reg-v1-1-cf20c53e24c0@iscas.ac.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "KVM arm64 vgic Clang build",
+      "url": "https://lore.kernel.org/all/20261229021809.1852928-1-zengwenzheng@ncti-gba.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "Marc Zyngier on KVM vgic series",
+      "url": "https://lore.kernel.org/linux-arm-kernel/87fqvcf8vv.wl-maz@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "mtk_wed rtnl_mutex hw_lock deadlock",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20270101171841.14544-1-wang-p23@mails.tsinghua.edu.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "mt7925 wiphy_lock deadlock",
+      "url": "https://lore.kernel.org/linux-arm-kernel/20270101154843.6246-1-wang-p23@mails.tsinghua.edu.cn/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2027-01-01T18:32:11.654Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "id": "2027-01-02-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2027-01-02 GHASH KUnit 회귀 — 툴체인",
+  "headline": "Jason Donenfeld crypto KUnit이 hexagon-allmodconfig·Clang 17.0.6에서 test_buf 미선언으로 깨져 llvm@ 0-day CI가 회귀를 포착했다.",
+  "date": "2027-01-02",
+  "summary": "GHASH/POLYVAL tail 접기 시리즈의 KUnit이 비-x86 Clang 빌드에서 실패해 toolchain·crypto 유지보수자의 선행 확인이 필요합니다. Rust for Linux 쪽에서는 Task accessor 인라인화와 print.rs SAFETY 문서화 v2가 codegen·리뷰 관행 신호를 줍니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "툴체인",
+    "Rust",
+    "LLVM"
+  ],
+  "highlights": [
+    {
+      "title": "crypto: GHASH/POLYVAL KUnit — Clang hexagon 회귀",
+      "priority": "상",
+      "impactType": "build",
+      "affectedAudience": "llvm@ 0-day CI·lib/crypto KUnit·Clang allmodconfig 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/llvm/20270102010206.s1WsLoAO-lkp@intel.com/",
+      "if": "herbert-cryptodev-2.6이나 동일 crypto KUnit 경로를 Clang allmodconfig로 돌리는 경우",
+      "do": "ghash_kunit.c·polyval_kunit.c의 test_buf·TEST_BUF_LEN 스코프를 hexagon 등 비-x86 KUnit 설정에서 먼저 재현·수정 여부를 확인하세요",
+      "verify": "LKP 스레드와 Jason Donenfeld 원 패치 스레드에서 오류 로그와 KUnit stride 테스트 의도를 대조하세요"
+    },
+    {
+      "title": "rust: Task::pid·Task::tgid #[inline] (v2)",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "Rust for Linux kernel 크레이트·task 추상화·드라이버 크레이트 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/all/20270101174854.25593-1-kunalchandoa925@gmail.com/",
+      "if": "kernel 크레이트 밖 Rust 드라이버에서 Task::pid()/tgid()를 자주 호출하는 경우",
+      "do": "v2 패치의 크레이트 경계·#[inline] rationale을 리뷰하고 이슈 #1145 패턴과 맞는지 비교하세요",
+      "verify": "메일링 리스트 v2 본문과 GitHub 이슈 #1145에서 trivial C 래퍼 인라인화 기대를 확인하세요"
+    },
+    {
+      "title": "rust: print.rs SAFETY 문서화 (v2)",
+      "priority": "중",
+      "impactType": "project",
+      "affectedAudience": "Rust for Linux rust/kernel/print.rs·printk FFI·unsafe 문서화 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261231173236.25891-1-mostafasensei106@gmail.com/",
+      "if": "rust_fmt_argument·call_printk 경로를 쓰는 Rust 드라이버·리뷰를 담당하는 경우",
+      "do": "placeholder // SAFETY: TODO 대체와 call_printk에서 format_strings::CONT 제외 계약을 diff 기준으로 읽으세요",
+      "verify": "v2 스레드의 명시적 safety justification·# Safety 문단과 diff 인용을 대조하세요"
+    },
+    {
+      "title": "crypto: GHASH/POLYVAL tail + stride KUnit (원 패치)",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "llvm@ 0-day CI·lib/crypto KUnit·Clang allmodconfig 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/r/20261227233104.250660-4-Jason%40zx2c4.com",
+      "if": "시리즈 3/3 KUnit이 어떤 정렬·stride를 검증하는지 추적하는 경우",
+      "do": "tail을 마지막 reduction에 접는 변경과 함께 추가된 KUnit 범위를 원 패치에서 확인하세요",
+      "verify": "test_buf 정의가 다른 헬퍼에만 있는지·후속 수정 여부는 아직 확정하지 말고 원문과 LKP 보고를 함께 보세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**crypto: x86 - fold GHASH and POLYVAL tails into the last reduction**\n\nJason Donenfeld 시리즈 crypto 3/3에 새 KUnit stride 테스트가 test_buf·TEST_BUF_LEN을 참조하지만 hexagon-allmodconfig에서 해당 심볼이 스코프에 없어 Clang 17.0.6 빌드가 ghash_kunit.c·polyval_kunit.c에서 실패했습니다(LKP robot 보고).\n\n영향: llvm@로 포워드된 0-day CI 회귀로, GHASH/POLYVAL AVX 최적화 패치가 비-x86 KUnit 설정에서도 Clang으로 깨지는지 toolchain·crypto 유지보수자가 먼저 확인해야 합니다.\n\n> lib/crypto/tests/ghash_kunit.c:69:12: error: use of undeclared identifier 'test_buf'\n\n[원문 확인](https://lore.kernel.org/llvm/20270102010206.s1WsLoAO-lkp@intel.com/)\n\n**crypto: x86 - fold GHASH and POLYVAL tails into the last reduction (원 패치 맥락)**\n\n원 패치는 GHASH/POLYVAL tail을 마지막 reduction에 접어 넣고 stride·정렬을 검증하는 KUnit을 추가합니다.\n\n영향: KUnit이 의도한 alignment·stride remainder 검증 범위를 이해하면 hexagon 실패가 테스트 헬퍼 스코프 문제인지 판단하는 데 도움이 됩니다. test_buf 정의 위치·후속 패치·linus/master 적용 상태는 확인이 필요합니다.\n\n> Also add a kunit test for each of these, to exercise every alignment and stride remainder up to two eight-block strides\n\n[원문 확인](https://lore.kernel.org/r/20261227233104.250660-4-Jason%40zx2c4.com)\n\n**rust: task: mark Task::pid and Task::tgid as inline**\n\nrust/kernel/task.rs에서 Task::pid()·Task::tgid()에 #[inline]을 추가해 kernel 크레이트 밖 Rust 드라이버 크레이트가 trivial accessor를 out-of-line 호출하지 않도록 합니다(v2는 커밋 메시지만 crate 경계 설명으로 수정).\n\n영향: RfL 이슈 #1145가 추적하는 trivial C 필드 래퍼 인라인화 패턴의 task.rs 분량으로, vmlinux Rust 심볼·호출 오버헤드를 줄이는 codegen 관행을 따르는 toolchain 독자에게 직접 신호입니다. mainline 머지와 nm vmlinux | rustfilt 재현은 확인이 필요합니다.\n\n> Without `#[inline]`, such a non-generic function in the `kernel` crate is emitted out-of-line and called across the Rust crate boundary\n\n[원문 확인](https://lore.kernel.org/all/20270101174854.25593-1-kunalchandoa925@gmail.com/)\n\n**rust: print: document SAFETY comments in rust_fmt_argument and call_printk**\n\nrust/kernel/print.rs에서 rust_fmt_argument·call_printk의 // SAFETY: TODO를 실제 계약으로 바꾸고, rust_fmt_argument에 # Safety 문서를 추가했으며 call_printk에서는 format_strings::CONT를 안전 계약에서 제외합니다(v2).\n\n영향: printk %pA·_printk FFI 경계의 unsafe 문서화는 Rust for Linux 리뷰·clippy 정책과 맞물려, print 서브시스템을 쓰는 모든 Rust 드라이버의 안전 계약 가독성을 높입니다. v1 대비 추가 리뷰 요청·clippy::missing_safety_doc expect 영향은 확인이 필요합니다.\n\n> Replace the placeholder // SAFETY: TODO. comments in rust_fmt_argument and call_printk with explicit safety justifications\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261231173236.25891-1-mostafasensei106@gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "LKP: hexagon-allmodconfig Clang 17.0.6 test_buf 미선언",
+      "url": "https://lore.kernel.org/llvm/20270102010206.s1WsLoAO-lkp@intel.com/",
+      "note": "thread"
+    },
+    {
+      "title": "crypto: fold GHASH/POLYVAL tails (Jason Donenfeld)",
+      "url": "https://lore.kernel.org/r/20261227233104.250660-4-Jason%40zx2c4.com",
+      "note": "thread"
+    },
+    {
+      "title": "rust: Task::pid/tgid inline v2",
+      "url": "https://lore.kernel.org/all/20270101174854.25593-1-kunalchandoa925@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "RfL issue #1145: inline trivial C wrappers",
+      "url": "https://github.com/Rust-for-Linux/linux/issues/1145",
+      "note": "article"
+    },
+    {
+      "title": "rust: print SAFETY documentation v2",
+      "url": "https://lore.kernel.org/rust-for-linux/20261231173236.25891-1-mostafasensei106@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2027-01-01T18:24:11.616Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

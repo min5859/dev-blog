@@ -1,0 +1,123 @@
+{
+  "id": "2027-01-02-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2027-01-02 GRO·XMIT 보안 — Perf/RT",
+  "headline": "GRO truesize 언더플로·qdisc 중첩 스택 패닉·XDP 메타데이터·MTK multi-frag 누수 등 네트스택 패치가 lore에 집중됐습니다.",
+  "date": "2027-01-02",
+  "summary": "AF_PACKET slow GRO와 qdisc 경로에서 use-after-free·스택 가드 페이지 패닉을 막는 수정이 제출됐고, veth/macvlan XDP와 MediaTek TX 경로의 런타임·관측 오류도 함께 다뤄졌습니다. stmmac safety IRQ 회귀는 v11에서 open 순서 조정이 이어졌으며, 머지·stable·CVE 일정은 아직 확인이 필요합니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "net: gro: charge header pulls to the socket that owns the skb",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "GRO/NAPI·AF_PACKET·veth·Geneve/UDP offload 유지보수",
+      "verifyLink": "https://lore.kernel.org/bpf/20270101-gro-truesize-v3-1-651863c23827@jamessawyer.co.uk/",
+      "if": "AF_PACKET+veth 등 slow_gro에서 sk_wmem_alloc 언더플로가 의심되면",
+      "do": "gro-truesize v3 스레드와 arm64 KASAN 검증 수치를 대조하고 백포트 필요성을 검토하세요",
+      "verify": "원문 스레드에서 재현 조건과 공식 CVE 할당 여부를 확인하세요"
+    },
+    {
+      "title": "net: apply the xmit recursion limit to devices with a qdisc",
+      "priority": "상",
+      "impactType": "security",
+      "affectedAudience": "터널·gretap·TC redirect·PREEMPT_RT 네트워크 네임스페이스 운영·백포트 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261231224818.317-1-sbfmt06@gmail.com/",
+      "if": "gretap·VLAN·pfifo·act_mirred 중첩에서 인터럽트 경로 패닉이 나면",
+      "do": "v3의 per-CPU nest 한도(기본 8, KASAN 6)와 기존 6단 gretap 구성의 drop 가능성을 점검하세요",
+      "verify": "PREEMPT_RT·QEMU x86-64 테스트 언급과 stable Cc 반영 시점을 스레드에서 확인하세요"
+    },
+    {
+      "title": "net: clear stale skb metadata after XDP",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "veth/macvlan XDP·tc ingress·GRO 조합 운영자",
+      "verifyLink": "https://patch.msgid.link/20270101135056.525311-1-omermetekaya0@gmail.com/",
+      "if": "chained XDP 후 tc·GRO가 이상한 headroom/data_meta를 보면",
+      "do": "veth·generic XDP 두 패치와 KASAN에서 data-data_meta 200→0 결과를 따라가세요",
+      "verify": "net 트리 머지·stable 백포트 일정과 다른 드라이버 동일 패턴 잔존 여부를 확인하세요"
+    },
+    {
+      "title": "net: ethernet: mtk_eth_soc: fix multi-frag XDP frame leak on full ring",
+      "priority": "중",
+      "impactType": "runtime",
+      "affectedAudience": "MediaTek eth_soc·XDP multi-frag·MT7988 클래스 보드 담당",
+      "verifyLink": "https://patch.msgid.link/20270101-xdp-leak-v1-1-d9cfe4068cc8@miliangchuan.cn/",
+      "if": "MT7988·ndo_xdp_xmit multi-frag에서 고부하 시 메모리 압박이 보이면",
+      "do": "TX 링 포화 시 err=-ENOMEM 경로와 QEMU 누수 통계(수정 전 433/1.67M)를 참고해 패치 적용을 검토하세요",
+      "verify": "실제 하드웨어·커널 selftest·netdev review bot 리뷰 상태는 아직 확인이 필요합니다"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: gro: charge header pulls to the socket that owns the skb**\n\nGRO가 pskb_may_pull()로 헤더를 늘릴 때 소켓 소유 skb의 truesize가 갱신되지 않던 문제를 skb_gro_pull_header()로 socket에 head 증가분을 청구해 고칩니다(v3).\n\n영향: AF_PACKET+veth 등 slow_gro 경로에서 delta_truesize 래핑으로 sk_wmem_alloc 언더플로·use-after-free가 나며 user namespace에서 재현 가능해 eBPF/관측용 패킷 소켓 스택의 보안·안정성에 해당합니다.\n\n> With 12 such packets, sk_wmem_alloc underflows:\n\n>   refcount_t: underflow; use-after-free.\n\n[원문 확인](https://lore.kernel.org/bpf/20270101-gro-truesize-v3-1-651863c23827@jamessawyer.co.uk/)\n\n**net: apply the xmit recursion limit to devices with a qdisc**\n\nv3는 __dev_queue_xmit()의 qdisc 경로·sch_direct_xmit(lltx)·act_mirred·IPsec·L2TP/OVPN·브리지 ingress에 per-CPU nest 카운터를 더해 기존 XMIT_RECURSION_LIMIT와 합산 한도(기본 8 device level, KASAN 6)로 스택 오버플로를 막습니다.\n\n영향: qdisc가 있는 gretap/VLAN/L2TP/act_mirred 등 중첩이 16K 스택을 소진해 인터럽트 경로에서 패닉하며, 작성자는 user+net namespace의 비특권 사용자 및 PREEMPT_RT ICMP 오류 경로까지 재현했다고 기술합니다. 일부 기존 6단 gretap·다중 L2TP 구성이 새 한도에서 패킷이 drop되는 운영 영향은 확인이 필요합니다.\n\n> BUG: TASK stack guard page was hit at ffa0000000203fe8 (stack is ffa0000000204000..ffa0000000208000)\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261231224818.317-1-sbfmt06@gmail.com/)\n\n**bpf: add smp_mb() in bpf_async_update_prog_callback()**\n\nlock-free bpf_async_update_prog_callback()에서 prev==NULL일 때 bpf_prog_put()이 생략되며 cb->prog와 cb->callback_fn 갱신 사이 전체 배리어가 없던 경로에 루프 재시도 전 unconditional smp_mb()를 추가합니다.\n\n영향: 동시 갱신 시 cb->prog와 cb->callback_fn이 어긋나 bpf_prog가 해제된 뒤에도 잘못된 callback_fn이 남을 수 있어 bpf timer·bpf workqueue 비동기 프로그램 교체 경로의 안전성에 해당할 가능성이 있습니다(confidence: medium).\n\n> Even on x86-64 TSO, two concurrent callers starting from (NULL, NULL) with (P1, F1) and (P2, F2) can terminate with cb->prog == P2 and cb->callback_fn == F1\n\n[원문 확인](https://lore.kernel.org/bpf/179881814716.715276.4169575633513060662@otcaix.iscas.ac.cn/)\n\n**net: stmmac: Fix regressions from dedicated safety IRQ support**\n\nv11 2패치셋이 이어지며, __stmmac_open()에서 NAPI·DMA IRQ 이후 phylink_start() 순서를 stmmac_resume()과 맞추는 조정이 패치 2에 포함됩니다(이전 수집 대비 버전 진척).\n\n영향: PREEMPT_RT에서 safety IRQ 폭주가 stmmac_open() 중 dev_close/dev_open 루프와 워치독 크래시(SA8797P 재부팅 루프)로 이어졌다고 명시된 회귀에 대한 수정 흐름입니다. net 트리 머지·stable 백포트 일정은 확인이 필요합니다.\n\n> Patch 2: start phylink after enabling NAPI and DMA interrupts in __stmmac_open(), matching stmmac_resume()\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: clear stale skb metadata after XDP**\n\nXDP가 head를 이동하거나 메타데이터를 제거해도 meta_len이 0으로 갱신되지 않던 veth native XDP와 generic XDP 경로에서 skb_metadata_set()을 항상 호출하도록 2패치를 제출했습니다(Cc: stable).\n\n영향: tc BPF·GRO가 잘못된 data_meta/headroom을 읽어 chained XDP(veth redirect, macvlan generic XDP) 관측·분류 로직이 오염될 수 있어 데이터플레인 디버깅과 XDP_PASS 스택에 중요합니다.\n\n> tc programs and GRO then read unrelated headroom.\n\n[원문 확인](https://patch.msgid.link/20270101135056.525311-1-omermetekaya0@gmail.com/)\n\n**net: ethernet: mtk_eth_soc: fix multi-frag XDP frame leak on full ring**\n\nmtk_xdp_submit_frame()이 TX 링이 거의 찬 상태에서 multi-frag XDP 프레임을 부분 매핑한 뒤에도 err==0으로 성공을 반환하던 경로에 err=-ENOMEM을 설정해, 언맵 후 호출자가 프레임을 해제하도록 고칩니다.\n\n영향: ndo_xdp_xmit()·multi-frag XDP를 쓰는 Mediatek 경로에서 고부하 시 페이지 누수가 누적되어 관측·데이터플레인 안정성과 메모리 압박에 직접 영향을 줍니다.\n\n> Before the fix, 433 of the 1.67 million frames reported as sent were leaked. With the fix, no leak was seen in 1.61 million frames.\n\n[원문 확인](https://patch.msgid.link/20270101-xdp-leak-v1-1-d9cfe4068cc8@miliangchuan.cn/)"
+    },
+    {
+      "heading": "기타",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net: ethernet: mtk_eth_soc: fix multi-frag XDP frame leak on full ring",
+      "url": "https://patch.msgid.link/20270101-xdp-leak-v1-1-d9cfe4068cc8@miliangchuan.cn/",
+      "note": "thread"
+    },
+    {
+      "title": "net: gro: charge header pulls to the socket that owns the skb",
+      "url": "https://lore.kernel.org/bpf/20270101-gro-truesize-v3-1-651863c23827@jamessawyer.co.uk/",
+      "note": "thread"
+    },
+    {
+      "title": "net: clear stale skb metadata after XDP (cover)",
+      "url": "https://patch.msgid.link/20270101135056.525311-1-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: clear stale skb metadata after XDP (veth)",
+      "url": "https://patch.msgid.link/20270101135056.525311-2-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: clear stale skb metadata after XDP (generic)",
+      "url": "https://patch.msgid.link/20270101135056.525311-3-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: apply the xmit recursion limit to devices with a qdisc",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261231224818.317-1-sbfmt06@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: stmmac: Fix regressions from dedicated safety IRQ support",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "bpf: add smp_mb() in bpf_async_update_prog_callback()",
+      "url": "https://lore.kernel.org/bpf/179881814716.715276.4169575633513060662@otcaix.iscas.ac.cn/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2027-01-01T18:29:53.726Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
