@@ -1,0 +1,123 @@
+{
+  "id": "2027-01-03-linux-toolchain-daily",
+  "topic": "linux-toolchain",
+  "title": "2027-01-03 모듈 BTF 회귀수정 — Linux 툴체인",
+  "headline": "링크 명령만 바뀐 재링크에서 모듈 .BTF가 빠지는 kbuild 회귀를 v3가 수정하고, deb-pkg는 Debian 13 usrmerge에 맞춥니다.",
+  "date": "2027-01-03",
+  "summary": "kbuild 쪽에서는 Makefile.modfinal에서 링크와 BTF 생성을 한 규칙으로 묶어 조용히 BTF 없는 .ko가 나가는 문제를 다룹니다. deb-pkg·LLVM rodata·RfL 스타일·인라인·unsafe 문서화 패치도 메일링과 이슈에서 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "kbuild: 링크 명령 변경 시 모듈 BTF 재생성",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "kbuild·CONFIG_DEBUG_INFO_BTF_MODULES·외부 모듈·BPF 도구 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20270101224022.804008-1-sashal@kernel.org/",
+      "if": "LDFLAGS_MODULE·Kconfig 변경 후 증분 빌드에서 .ko에 .BTF가 없어지면 bpf/모듈 검증이 실패할 수 있다면,",
+      "do": "v3 패치의 Makefile.modfinal 변경과 Fixes 커밋(5f9ae91f7c0d) 맥락을 lore 스레드에서 확인하세요.",
+      "verify": "재링크 시나리오에서 btf_ko가 rule_ld_ko_o와 함께 if_changed_rule로 도는지 원문 패치를 대조하세요."
+    },
+    {
+      "title": "kbuild: deb-pkg 메타데이터·usrmerge 모듈 경로",
+      "priority": "중",
+      "impactType": "build",
+      "affectedAudience": "make deb-pkg·Debian 커널 패키지·usrmerge 배포 담당",
+      "verifyLink": "https://lore.kernel.org/linux-kbuild/20270101194429.798828-1-luciferalinux@gmail.com/",
+      "if": "Debian 13(Trixie) 규약으로 자체 커널 deb 패키지를 만들고 있다면,",
+      "do": "KDEB_HOMEPAGE·KDEB_CHANGELOG_MSG 오버라이드와 /usr/lib/modules/${KERNELRELEASE}/ 설치 경로 변경을 패치 시리즈에서 검토하세요.",
+      "verify": "mkdebian·builddeb diff와 DEP17 usrmerge 설명이 배포 워크플로(DKMS·headers 심링크)와 맞는지 스레드를 확인하세요."
+    },
+    {
+      "title": "rust: Task::pid·tgid #[inline] (v2)",
+      "priority": "중",
+      "impactType": "performance",
+      "affectedAudience": "Rust for Linux kernel 크레이트·task 추상화·드라이버 크레이트 빌드 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20270101174854.25593-1-kunalchandoa925@gmail.com/",
+      "if": "드라이버 크레이트에서 Task accessor 호출이 크레이트 경계를 넘어 out-of-line로 나가는지 관심 있다면,",
+      "do": "v2는 crate 경계 설명만 고친 상태이므로 #[inline] 추가 diff와 이슈 #1145 맥락을 함께 읽으세요.",
+      "verify": "머지 전에는 nm vmlinux | rustfilt로 심볼 감소가 재현되는지는 확인이 필요합니다."
+    },
+    {
+      "title": "rust: print.rs SAFETY 문서화 (v2)",
+      "priority": "하",
+      "impactType": "project",
+      "affectedAudience": "Rust for Linux rust/kernel/print.rs·printk FFI·unsafe 문서화 담당",
+      "verifyLink": "https://lore.kernel.org/rust-for-linux/20261231173236.25891-1-mostafasensei106@gmail.com/",
+      "if": "printk %pA·_printk FFI의 unsafe 계약을 리뷰하거나 clippy 정책과 맞추려면,",
+      "do": "rust_fmt_argument·call_printk의 TODO SAFETY를 명시 계약으로 바꾼 v2 diff를 확인하세요.",
+      "verify": "call_printk # Safety에서 format_strings::CONT 제외 조건이 패치 인용문과 일치하는지 원문을 대조하세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**kbuild: Regenerate module BTF when the link command changes**\n\nscripts/Makefile.modfinal에서 모듈 링크(ld_ko_o)와 BTF 생성(btf_ko)을 rule_ld_ko_o·if_changed_rule로 묶어, 링크 명령만 바뀐 재링크 후에도 .BTF가 다시 붙도록 합니다(v3).\n\n영향: LDFLAGS_MODULE·Kconfig 변경 등으로 조용히 BTF 없는 .ko가 나가면 bpf/모듈 검증 파이프라인이 깨지므로 kbuild·BPF toolchain 추적자가 우선 확인해야 할 회귀 수정입니다.\n\n> A relink that happens just because the\ncommand changed leaves the module without its .BTF section:\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20270101224022.804008-1-sashal@kernel.org/)\n\n> Run both steps from one rule with if_changed_rule, so that the BTF is\ngenerated whenever the module is linked.\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20270101224022.804008-1-sashal@kernel.org/)\n\nThomas Weißschuh 2027-01-02 리뷰가 v3 if_changed_rule 방식을 ACK했는지는 확인이 필요합니다. 시리즈 2/3·3/3(gen-btf.sh 변경 시 재링크)과 함께 머지되는지도 아직 단정할 수 없습니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**kbuild: deb-pkg: metadata overrides and usrmerge modules layout**\n\nmake deb-pkg 경로에 KDEB_HOMEPAGE·KDEB_CHANGELOG_MSG로 debian/control·changelog 기본값을 덮을 수 있게 하고, 비-UML 모듈·headers build 심링크를 /usr/lib/modules/${KERNELRELEASE}/ 아래에 설치해 Debian 13 usrmerge(DEP17) 레이아웃에 맞춥니다.\n\n영향: Debian·파생 배포에서 deb-pkg로 커널을 패키징하는 팀은 모듈 경로·메타데이터가 Trixie 규약과 어긋나면 설치·DKMS 워크플로가 깨지므로 kbuild 패키징 표면 변경을 추적해야 합니다.\n\n> This small 2-patch series improves Debian kernel packaging in kbuild\n(scripts/package/mkdebian and scripts/package/builddeb) for modern\nDebian 13 (Trixie)\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20270101194429.798828-1-luciferalinux@gmail.com/)\n\n> Allow overriding the generated debian/control Homepage field and\n     initial debian/changelog entry via KDEB_HOMEPAGE and\n     KDEB_CHANGELOG_MSG\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20270101194429.798828-1-luciferalinux@gmail.com/)\n\n> Install non-UML kernel modules and the linux-headers build symlink\n     under /usr/lib/modules/${KERNELRELEASE}/ to align with Debian 13+\n     usrmerge (DEP17) packaging layout.\n\n[원문 확인](https://lore.kernel.org/linux-kbuild/20270101194429.798828-1-luciferalinux@gmail.com/)\n\nDebian 12 이하 기본 경로와의 하위 호환이 문서화됐는지, linux-kbuild 리뷰어 피드백·머지 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "기타",
+      "body": "**usb: misc: onboard_usb_dev: Avoid duplicated onboard_dev_match array** (v2, 재등장)\n\nonboard_dev_match를 드라이버 쪽으로 옮기고 pdevs 유닛의 중복 .rodata를 줄이는 방향은 그대로이며, llvm@ 제출 맥락의 크기 수치는 이전과 동일하게 제시됩니다.\n\n영향: LLVM arm64 빌드에서 usbcore에 링크되는 pdevs 오브젝트 크기(24.5 kB → 11.3 kB)로 Clang 커널 이미지·중복 rodata를 평가하는 사례입니다.\n\n> onboard_usb_dev_pdevs.o (which goes to usbcore): 24.5 -> 11.3 kB\n   (where .rodata: 17101 -> 3168 bytes\n\n[원문 확인](https://lore.kernel.org/llvm/20261231085235.63556-2-krzysztof.kozlowski@oss.qualcomm.com/)\n\nGCC arm64에서 동일 크기 이득 재현 여부는 확인이 필요합니다.\n\n**drm/tyr: add missing newlines to log messages** (v2, 재등장)\n\nv2는 커밋 메시지를 고쳐 출력 변화 없이 dev_*!() 끝 \\n 스타일 통일만 목적이라고 밝힙니다.\n\n영향: RfL 이슈 #1139가 추적하는 pr_*!/dev_*! \\n 관례 정렬 신호입니다.\n\n> Device messages are terminated by the printk core anyway, so the output\ndoesn't change, but the rest of the kernel, C and Rust, ends them with\n'\\n'\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261231154651.3471217-1-bohdaq@gmail.com/)\n\n**rust: task: mark Task::pid and Task::tgid as inline** (v2, 재등장)\n\nv2는 crate 경계 설명만 수정했고, #[inline] 추가 자체는 이전과 같습니다.\n\n영향: 이슈 #1145 맥락에서 trivial C API 래퍼 인라인화·vmlinux Rust 코드생성 관행을 추적하는 항목입니다.\n\n> Without `#[inline]`, such a non-generic\nfunction in the `kernel` crate is emitted out-of-line and called across\nthe Rust crate boundary\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20270101174854.25593-1-kunalchandoa925@gmail.com/)\n\n**rust: print: document SAFETY comments in rust_fmt_argument and call_printk** (v2, 재등장)\n\nprintk FFI의 placeholder SAFETY TODO를 명시적 계약으로 바꾸는 내용은 v2에서도 유지됩니다.\n\n영향: RfL 리뷰·clippy 정책과 맞물린 print 서브시스템 안전 계약 가독성 개선입니다.\n\n> Replace the placeholder // SAFETY: TODO. comments in rust_fmt_argument\nand call_printk with explicit safety justifications\n\n[원문 확인](https://lore.kernel.org/rust-for-linux/20261231173236.25891-1-mostafasensei106@gmail.com/)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "kbuild: Regenerate module BTF when the link command changes",
+      "url": "https://lore.kernel.org/linux-kbuild/20270101224022.804008-1-sashal@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "kbuild: deb-pkg: metadata overrides and usrmerge modules layout",
+      "url": "https://lore.kernel.org/linux-kbuild/20270101194429.798828-1-luciferalinux@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "usb: misc: onboard_usb_dev: Avoid duplicated onboard_dev_match array",
+      "url": "https://lore.kernel.org/llvm/20261231085235.63556-2-krzysztof.kozlowski@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "drm/tyr: add missing newlines to log messages",
+      "url": "https://lore.kernel.org/rust-for-linux/20261231154651.3471217-1-bohdaq@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Rust-for-Linux issue #1139 — Fix missing newline in printing calls",
+      "url": "https://github.com/Rust-for-Linux/linux/issues/1139",
+      "note": "article"
+    },
+    {
+      "title": "rust: task: mark Task::pid and Task::tgid as inline",
+      "url": "https://lore.kernel.org/rust-for-linux/20270101174854.25593-1-kunalchandoa925@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Rust-for-Linux issue #1145 — Inline trivial C API wrappers",
+      "url": "https://github.com/Rust-for-Linux/linux/issues/1145",
+      "note": "article"
+    },
+    {
+      "title": "rust: print: document SAFETY comments in rust_fmt_argument and call_printk",
+      "url": "https://lore.kernel.org/rust-for-linux/20261231173236.25891-1-mostafasensei106@gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2027-01-02T18:23:46.837Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

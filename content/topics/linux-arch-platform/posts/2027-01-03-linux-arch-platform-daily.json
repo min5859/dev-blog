@@ -1,0 +1,113 @@
+{
+  "id": "2027-01-03-linux-arch-platform-daily",
+  "topic": "linux-arch-platform",
+  "title": "2027-01-03 ITS WoWLAN 회귀 — 아키텍처·플랫폼",
+  "headline": "GICv3 ITS MSI wake 플래그 수정과 vTPM proxy 개편이 RISC-V·ARM 플랫폼 bring-up·suspend 경로에 직접 닿는 날입니다.",
+  "date": "2027-01-03",
+  "summary": "ARM 쪽에서는 ITS MSI irqchip에 IRQCHIP_SKIP_SET_WAKE를 넣어 s2idle 중 PCIe PME·WoWLAN 회귀를 막는 패치가 올라왔습니다. RISC-V·ARM 플랫폼에서는 K1 USB 바인딩, K230 ADC 머지 직전, vTPM proxy RFC, BCM47622 PMC 바인딩 리뷰가 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널"
+  ],
+  "highlights": [
+    {
+      "title": "irqchip/gic-v3-its: ITS MSI에 IRQCHIP_SKIP_SET_WAKE",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "ARM GICv3 ITS·PCIe PME·모바일 suspend/WoWLAN 플랫폼 담당",
+      "verifyLink": "https://lore.kernel.org/linux-arm-kernel/010001a2d75e470d-694ce8dd-93f8-4c56-b948-5c71ea395d42-000000@email.amazonses.com/",
+      "if": "Qualcomm SM8750 등 GICv3+ITS 모바일에서 s2idle 중 WoWLAN·PCIe D3hot PME 깨우기가 조용히 꺼진다면",
+      "do": "ITS MSI irqchip wake 플래그 패치 적용 여부와 pcie_pme_suspend() 경로를 함께 확인하세요.",
+      "verify": "OnePlus 13 ath12k magic packet s2idle wake 재현 조건을 lore 스레드와 대조해 보세요."
+    },
+    {
+      "title": "tpm: vtpm_proxy: vTPM proxy driver refurbishment",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "RISC-V/FPGA SoC 보안 bring-up·vtpm_proxy·IMA 통합 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20270102125027.2306243-1-jarkko@kernel.org/",
+      "if": "RISC-V FPGA pre-production에서 TPM 폴링 지연이나 userspace 기동 전 IMA 필요가 있다면",
+      "do": "v6 10패치 RFC의 wait queue·O_NONBLOCK·workqueue 수명 변경을 검토하고 OpenSBI machine mode TPM 전제를 맞춰 보세요.",
+      "verify": "패치 07 send 경로 wait queue 동작과 RFC boot-time tpm0 제안 범위를 스레드에서 확인하세요."
+    },
+    {
+      "title": "iio: adc: canaan-k230: Kendryte K230 SAR ADC 드라이버",
+      "priority": "중",
+      "impactType": "project",
+      "affectedAudience": "Canaan K230 RISC-V 보드·IIO ADC maintainership 추적 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20270102141114.55b7ce66@jic23-hlaptop/",
+      "if": "K230 보드에서 mainline IIO ADC 경로를 준비 중이라면",
+      "do": "3패치 시리즈 리뷰 상태와 maintainer trivial 코멘트 반영 시점을 추적하세요.",
+      "verify": "바인딩·드라이버·SoC dtsi 묶음과 LSADC 스펙 인용을 원문에서 대조하세요."
+    },
+    {
+      "title": "dt-bindings: usb: ci-hdrc-usb2: spacemit,k1-usb2",
+      "priority": "중",
+      "impactType": "api-abi",
+      "affectedAudience": "SpacemiT K1 RISC-V 보드·ci_hdrc USB devicetree 통합 담당",
+      "verifyLink": "https://lore.kernel.org/linux-riscv/20270102-b4-spacemit-k1-usb2-v7-1-f9ff536be813@linux.spacemit.com/",
+      "if": "K1에서 OTG 레지스터 없는 USB2 DRD/호스트 블록을 DT로 올리는 중이라면",
+      "do": "v7 dt-binding의 compatible·clock/reset 제약과 이미 usb-next에 머지된 드라이버와 맞춰 보세요.",
+      "verify": "defconfig·보드 DTS resend 일정은 아직 불명이니 바인딩 스레드만 근거로 두세요."
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**irqchip/gic-v3-its: Set IRQCHIP_SKIP_SET_WAKE on ITS MSI chips**\n\nITS MSI irqchip에 IRQCHIP_SKIP_SET_WAKE를 설정해 enable_irq_wake()이 -ENXIO로 실패하지 않게 하고, PCIe Root Port PME가 s2idle 동안 비활성화되지 않도록 합니다.\n\n영향: Qualcomm SM8750 등 GICv3+ITS 모바일에서 WoWLAN·PCIe D3hot PME 깨우기가 suspend 경로에서 조용히 꺼지는 회귀를 막습니다.\n\n> GICv3 ITS MSI irqchips do not implement .irq_set_wake and do not set IRQCHIP_SKIP_SET_WAKE. enable_irq_wake() therefore fails with -ENXIO.\n\n> pcie_pme_suspend() treats that failure as wakeup being unsupported and disables the Root Port PME interrupt for the duration of suspend.\n\n> On a Qualcomm SM8750 OnePlus 13, with ath12k WoWLAN armed and the PCIe link kept in D3hot, a magic packet woke s2idle at t+19 s\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/010001a2d75e470d-694ce8dd-93f8-4c56-b948-5c71ea395d42-000000@email.amazonses.com/)\n\ndeep suspend에서 GIC/ITS power-down 시 MSI wake 한계 문서화 여부는 확인이 필요합니다."
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**dt-bindings: usb: ci-hdrc-usb2: add spacemit,k1-usb2 compatible**\n\nSpacemiT K1 ChipIdea USB2.0용 compatible `spacemit,k1-usb2`와 clock/reset 제약을 ci-hdrc-usb2 YAML에 추가하는 v7은 드라이버 패치가 Greg usb-next에 머지되어 바인딩만 남겼습니다.\n\n영향: OTG 레지스터가 없는 DRD/호스트 USB 블록에 플랫폼 데이터 플래그와 1 clock·1 reset을 DT로 고정해 K1 보드 USB bring-up이 mainline 바인딩과 일치하게 됩니다.\n\n> The USB2.0 controller on the SpacemiT K1 SoC is dual-role capable but has no internal OTG registers, this requires flags which disable related features set in platform data.\n\n> The driver patches have already been merged into the usb-next branch of Greg's usb tree, so this revision only contains the dt-binding.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20270102-b4-spacemit-k1-usb2-v7-1-f9ff536be813@linux.spacemit.com/)\n\n**tpm: vtpm_proxy: vTPM proxy driver refurbishment**\n\nv6 10패치가 vtpm_proxy의 -EFAULT 재시도·O_NONBLOCK·EPOLLOUT·workqueue 수명·응답 대기 폴링 제거를 묶고, RFC로 x86 EFI stub 경유 boot-time tpm0 등록까지 제안합니다.\n\n영향: RISC-V FPGA SoC pre-production에서 vtpm_proxy 폴링 지연과 userspace 기동 시점 문제로 IMA·빠른 TPM bring-up이 막혔던 사례를 직접 겨냥합니다.\n\n> TPM initialization is slow because the driver polls for responses. I ran into this a few years ago while working on a RISC-V SoC.\n\n> On a RISC-V SoC in the FPGA pre-production phase, a TPM can sometimes run in machine mode, hosted by OpenSBI.\n\nRFC 패치 08–10의 x86-only boot-time 등록이 RISC-V OpenSBI 경로와 어떻게 정렬되는지는 확인이 필요합니다.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20270102125027.2306243-1-jarkko@kernel.org/)\n\n**iio: adc: canaan-k230: Add Canaan Kendryte K230 SAR ADC driver**\n\nK230 6채널 12-bit LSADC IIO 드라이버 패치에 Jonathan Cameron이 trivial 스타일만 지적했고, 추가 리뷰가 없으면 적용 시 손볼 예정이라고 답했습니다.\n\n영향: 3패치 시리즈가 merge-ready에 가까워지면 K230 RISC-V SoC의 첫 mainline IIO ADC 경로가 열립니다.\n\n> Add an IIO driver for the 6-channel 12-bit low-speed SAR ADC integrated in the Canaan Kendryte K230 SoC, supporting single-shot direct reads\n\n> My one comment is really trivial so if nothing else comes in I'll probably tweak that whilst applying.\n\nmainline k230-canmv.dts 보드 노드 후속 패치 여부는 확인이 필요합니다.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20270102141114.55b7ce66@jic23-hlaptop/)\n\n**dt-bindings: mfd: brcm,bcm6846-pmc: Add BCM47622**\n\nBCM47622가 BCM6846과 동일 PMC3 PMB를 쓴다며 compatible·칩별 데이터를 brcm,bcm6846-pmc 바인딩에 추가하는 v2 패치에 Rob Herring·Florian Fainelli 리뷰와 Linus Walleij Reviewed-by가 붙었습니다.\n\n영향: BCM47622 기반 ARM 라우터/SoC 보드가 mainline PMC MFD devicetree를 쓰려면 compatibles 확장이 선행됩니다.\n\n> The BCM47622 has the same PMC3 Power Management Bus as the BCM6846.\n\n> Reviewed-by: Linus Walleij <linusw@kernel.org>\n\n시리즈 나머지 6패치 머지 트리와 보드 DTS 적용 시점은 아직 불명합니다.\n\n[원문 확인](https://lore.kernel.org/linux-arm-kernel/CAD++jL=Ewd5pK0wP3uSo+8Epzfh9+Zm1TycCEm2vU47hkaHLew@mail.gmail.com/)"
+    },
+    {
+      "heading": "기타",
+      "body": "**iio: adc: canaan-k230 시리즈 개요**\n\n바인딩·드라이버·SoC dtsi 노드를 한 묶음으로 upstream에 없는 K230 LSADC를 추가하는 시리즈입니다.\n\n영향: K230 플랫폼에서 ADC DT·드라이버를 한꺼번에 추적할 때 참고할 수 있습니다.\n\n> This series adds the Device Tree binding, IIO driver, and SoC DT node for the 6-channel 12-bit low-speed SAR ADC (LSADC) in the Canaan Kendryte K230 SoC.\n\n[원문 확인](https://lore.kernel.org/linux-riscv/20270101-k230-adc-v1-v1-0-44bda47fdd35@yosoro.hk/)"
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "dt-bindings: usb: ci-hdrc-usb2: add spacemit,k1-usb2 compatible",
+      "url": "https://lore.kernel.org/linux-riscv/20270102-b4-spacemit-k1-usb2-v7-1-f9ff536be813@linux.spacemit.com/",
+      "note": "thread"
+    },
+    {
+      "title": "tpm: vtpm_proxy: vTPM proxy driver refurbishment",
+      "url": "https://lore.kernel.org/linux-riscv/20270102125027.2306243-1-jarkko@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "iio: adc: canaan-k230: Add Canaan Kendryte K230 SAR ADC driver",
+      "url": "https://lore.kernel.org/linux-riscv/20270102141114.55b7ce66@jic23-hlaptop/",
+      "note": "thread"
+    },
+    {
+      "title": "iio: adc: canaan-k230 series (binding, driver, SoC DT)",
+      "url": "https://lore.kernel.org/linux-riscv/20270101-k230-adc-v1-v1-0-44bda47fdd35@yosoro.hk/",
+      "note": "thread"
+    },
+    {
+      "title": "irqchip/gic-v3-its: Set IRQCHIP_SKIP_SET_WAKE on ITS MSI chips",
+      "url": "https://lore.kernel.org/linux-arm-kernel/010001a2d75e470d-694ce8dd-93f8-4c56-b948-5c71ea395d42-000000@email.amazonses.com/",
+      "note": "thread"
+    },
+    {
+      "title": "dt-bindings: mfd: brcm,bcm6846-pmc: Add BCM47622",
+      "url": "https://lore.kernel.org/linux-arm-kernel/CAD++jL=Ewd5pK0wP3uSo+8Epzfh9+Zm1TycCEm2vU47hkaHLew@mail.gmail.com/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2027-01-02T18:31:50.992Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}

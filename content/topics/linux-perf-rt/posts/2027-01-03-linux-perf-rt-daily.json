@@ -1,0 +1,121 @@
+{
+  "id": "2027-01-03-linux-perf-rt-daily",
+  "topic": "linux-perf-rt",
+  "title": "2027-01-03 XDP·stmmac 회귀 — Linux Perf·RT",
+  "headline": "generic XDP 메타데이터 정리와 stmmac v11 IRQ 순서 조정이 논의되며, qdisc 중첩 xmit·AF_XDP 짧은 프레임 검증 공백이 RT·데이터플레인에 남아 있습니다.",
+  "date": "2027-01-03",
+  "summary": "이번 dossier는 네트워크 스택의 스택 소진·IRQ 스톰·stale skb metadata·AF_XDP TX 검증을 중심으로 수집했습니다. v3 xmit 한도와 stmmac safety IRQ 수정은 어제 다룬 항목으로 v11·운영 영향 확인이 이어집니다.",
+  "tags": [
+    "리눅스",
+    "커널",
+    "PREEMPT_RT",
+    "네트워크",
+    "eBPF"
+  ],
+  "highlights": [
+    {
+      "title": "generic XDP 후 stale skb metadata",
+      "priority": "상",
+      "impactType": "runtime",
+      "affectedAudience": "veth/macvlan·generic XDP·cpumap/devmap·tc ingress 조합 운영자",
+      "verifyLink": "https://lore.kernel.org/bpf/20270101135056.525311-1-omermetekaya0@gmail.com/",
+      "if": "macvlan 위 generic XDP와 tc·GRO·cpumap·veth forward를 함께 쓰면",
+      "do": "XDP_PASS 시 meta_len이 0으로 맞는지 패치 적용 전후로 tc가 보는 headroom을 비교하고, REDIRECT·TX 경로는 후속 논의를 따라가세요",
+      "verify": "스레드 cover letter와 macvlan 측정 메일의 원문을 열어 인용과 Sashiko 지적을 직접 확인하세요"
+    },
+    {
+      "title": "stmmac safety IRQ v11 회귀 수정",
+      "priority": "상",
+      "impactType": "regression",
+      "affectedAudience": "PREEMPT_RT·Qualcomm ethqos/stmmac·FuSa safety IRQ 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "if": "PREEMPT_RT에서 QCOM ethqos·FuSa safety IRQ를 켠 보드라면",
+      "do": "v11에서 phylink_start()가 NAPI·DMA IRQ 이후인지, 링크 업 전 FuSa checker·IRQ 비활성화와 pre_reset SGMII loopback이 포함됐는지 패치를 추적하세요",
+      "verify": "cover letter의 PREEMPT_RT 워치독·IRQ 스톰 설명과 패치 2 changelog를 원문에서 대조하세요"
+    },
+    {
+      "title": "qdisc 경로 xmit 중첩 한도 v3",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "터널·gretap·TC redirect·PREEMPT_RT 네트워크 네임스페이스 운영·백포트 담당",
+      "verifyLink": "https://lore.kernel.org/linux-rt-devel/20261231224818.317-1-sbfmt06@gmail.com/",
+      "if": "gretap·VLAN·act_mirred·PREEMPT_RT ICMP 오류 경로를 net namespace에서 돌리면",
+      "do": "v3의 per-CPU nest 한도(기본 8, KASAN 6) 반영 여부와 다단 gretap·L2TP 구성에서 drop 가능성은 아직 운영 영향 확인이 필요하니 백포트 계획과 함께 검토하세요",
+      "verify": "QEMU KASAN·PREEMPT_RT 재현 설명과 스택 guard page 패닉 로그 인용을 스레드에서 확인하세요"
+    },
+    {
+      "title": "AF_XDP copy 짧은 TX 프레임",
+      "priority": "중",
+      "impactType": "security",
+      "affectedAudience": "AF_XDP copy mode·macsec·netdev TX 검증 담당",
+      "verifyLink": "https://lore.kernel.org/bpf/06920911-dfb9-45a0-8ac3-e3d5dc1f2a80@lunn.ch/",
+      "if": "AF_XDP copy로 macsec·NIC TX 경로에 프레임을 넣는 스택이면",
+      "do": "packet socket과 달리 0 길이만 거부하는지 code path를 점검하고, dev_validate_header() 유사 검사 패치 제출 여부를 메일링을 구독하세요",
+      "verify": "Andrew Lunn 회신 인용과 질문자의 xsk_queue.h 설명 원문을 확인하세요"
+    }
+  ],
+  "sections": [
+    {
+      "heading": "릴리스/로드맵",
+      "body": "이번 수집에서 해당 항목이 없습니다."
+    },
+    {
+      "heading": "회귀·보안 신호",
+      "body": "**net: apply the xmit recursion limit to devices with a qdisc**\n\nv3는 qdisc·sch_direct_xmit·act_mirred·IPsec·L2TP/OVPN·브리지 ingress에 per-CPU nest 카운터를 더해 합산 한도(기본 8, KASAN 6)로 중첩 xmit 스택 소진을 막습니다.\n\n영향: gretap/VLAN/L2TP/act_mirred 조합이 스택 guard page를 치고 인터럽트에서 패닉할 수 있으며 비특권 user·net namespace·PREEMPT_RT ICMP 오류 경로까지 재현됐습니다.\n\n> BUG: TASK stack guard page was hit at ffa0000000203fe8 (stack is ffa0000000204000..ffa0000000208000)\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261231224818.317-1-sbfmt06@gmail.com/)\n\n**net: stmmac: Fix regressions from dedicated safety IRQ support**\n\nnet v11 2패치는 DMA 리셋 전 SGMII loopback을 pre_reset으로 보장하고, 링크 업 전까지 FuSa checker·IRQ를 꺼 safety IRQ 스톰을 막으며, __stmmac_open()에서 NAPI·DMA IRQ 이후 phylink_start() 순서를 맞춥니다.\n\n영향: PREEMPT_RT에서 safety IRQ 폭주가 stmmac_open() 중 dev_close/dev_open 루프와 워치독 크래시(SA8797P 재부팅 루프)로 이어졌다고 명시됩니다.\n\n> Patch 2 fixes a watchdog crash on PREEMPT_RT kernels caused by an IRQ storm on the dedicated safety IRQ line.\n\n[원문 확인](https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/)\n\n**macsec: drop transmit frames shorter than an Ethernet header**\n\nAF_XDP copy(xsk_build_skb)는 길이 0만 거부하고 11바이트 등 짧은 프레임을 허용하는 반면 packet socket은 dev_validate_header()로 min_header_len 미만을 막는다는 지적에 Andrew Lunn이 동일 검사가 출발점이라고 답했습니다.\n\n영향: AF_XDP로 비정상 짧은 프레임이 NIC·macsec 스택에 들어가면 데이터플레인 오류·보안 표면이 늘 수 있습니다.\n\n> Probably. It is a good starting point, and then let the XDP Maintainers comment on it.\n\n[원문 확인](https://lore.kernel.org/bpf/06920911-dfb9-45a0-8ac3-e3d5dc1f2a80@lunn.ch/)"
+    },
+    {
+      "heading": "핵심 변경",
+      "body": "**net: clear stale skb metadata after generic XDP**\n\ngeneric XDP에서 XDP_PASS 시 skb_metadata_set()을 항상 호출하도록 제출된 2패치 시리즈의 일부이며, Sashiko는 동일 수정이 XDP_REDIRECT·XDP_TX에서는 stale meta_len을 남길 수 있다고 지적합니다.\n\n영향: 잘못된 meta_len이 tc·GRO·cpumap·veth forward 경로에서 headroom 밖 메모리 접근으로 이어질 수 있습니다.\n\n> tc programs and GRO then read unrelated headroom.\n\n[원문 확인](https://lore.kernel.org/bpf/20270101135056.525311-1-omermetekaya0@gmail.com/)\n\n[원문 확인](https://lore-kernel.gnuweeb.org/netdev/20270101135056.525311-3-omermetekaya0@gmail.com/)\n\n> Does this leave stale skb_shinfo(skb)->meta_len intact on XDP_REDIRECT and XDP_TX?\n\n[원문 확인](https://patch.msgid.link/sashiko-outbox-295492@kernel.org/)\n\n**net: bpf_nic: mlx5: Add the queues**\n\nmlx5 bpf_nic 큐 패치 스레드에서 Jakub Kicinski가 page pool alloc fail 훅과 HW 드라이버 selftest로 alloc 실패 시 재시작 경로를 주요 벤더에서 검증할 수 있다고 답한 것으로 dossier에 정리되어 있습니다(일부 인용은 검증 실패로 단정은 보류).\n\n영향: bpf_nic·mlx5 큐 추가 시 allocation 실패 핸들링은 거의 테스트되지 않는 경로라, selftest·page pool 훅 논의는 eBPF NIC 데이터플레인 회귀 검증 전략과 관련됩니다.\n\n[원문 확인](https://lore.kernel.org/bpf/20270102101941.535cea57@kernel.org/)"
+    },
+    {
+      "heading": "기타",
+      "body": "stmmac safety IRQ v10 Sashiko 리뷰 메일은 v11 커버가 최신이고 changelog에 지적 상당수를 반영해 dossier에서 중복으로 제외했습니다.\n\nnet 트리 머지·stable 백포트 일정, fast path 비용, dwmac-intel safety_feat_cfg 비활성화 보드별 영향, stmmac_xdp_set_prog() IRQ 스톰 후속, REDIRECT/TX meta_len 후속 패치, mlx5 fail_malloc 훅·selftest 연동 계획 등은 아직 확인이 필요합니다."
+    }
+  ],
+  "confidence": {
+    "level": "자동 생성",
+    "note": "리서치 dossier 의 출처를 근거로 작성했습니다. 중요한 판단 전에는 링크된 원문을 확인하세요."
+  },
+  "sources": [
+    {
+      "title": "net: xmit recursion limit (linux-rt-devel)",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261231224818.317-1-sbfmt06@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: stmmac safety IRQ fixes v11",
+      "url": "https://lore.kernel.org/linux-rt-devel/20261230-stmmac-safety-fixes-v11-0-d6d144db9c69@oss.qualcomm.com/",
+      "note": "thread"
+    },
+    {
+      "title": "net: clear stale skb metadata after generic XDP",
+      "url": "https://lore.kernel.org/bpf/20270101135056.525311-1-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "generic XDP macvlan tc metadata 측정",
+      "url": "https://lore-kernel.gnuweeb.org/netdev/20270101135056.525311-3-omermetekaya0@gmail.com/",
+      "note": "thread"
+    },
+    {
+      "title": "Sashiko: XDP_REDIRECT·XDP_TX meta_len",
+      "url": "https://patch.msgid.link/sashiko-outbox-295492@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "net: bpf_nic mlx5 queues (alloc fail 논의)",
+      "url": "https://lore.kernel.org/bpf/20270102101941.535cea57@kernel.org/",
+      "note": "thread"
+    },
+    {
+      "title": "macsec / AF_XDP short frame TX",
+      "url": "https://lore.kernel.org/bpf/06920911-dfb9-45a0-8ac3-e3d5dc1f2a80@lunn.ch/",
+      "note": "thread"
+    }
+  ],
+  "draftMetadata": {
+    "rewrittenAt": "2027-01-02T18:29:43.902Z",
+    "rewriteAdapter": "cursor",
+    "promptTemplate": "prompts/linux-lens-newsletter-from-dossier-ko.md"
+  }
+}
